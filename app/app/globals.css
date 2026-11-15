@@ -1,0 +1,51 @@
+
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
+
+:root {
+  --cream: #FFFDF6;
+  --cream-dark: #F7F2E5;
+  --matcha: #8B9B72;
+  --matcha-dark: #64764F;
+  --matcha-light: #E9EEDC;
+  --yellow: #F4D98B;
+  --apricot: #F3D5BD;
+  --brown: #665B4E;
+  --text: #49483F;
+  --muted: #999487;
+  --white: #FFFFFF;
+  --border: #EAE5D9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--cream);
+  color: var(--text);
+  font-family: 'Nunito', 'Noto Sans SC', sans-serif;
+  font-size: 15px;
+}
+
+button, input, textarea, select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
