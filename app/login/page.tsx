@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../utils/supabase/client";
 
@@ -13,6 +13,56 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [checkingInvite, setCheckingInvite] = useState(true);
+
+  // Handle Supabase invitation links
+  useEffect(() => {
+    async function handleInvite() {
+      const hash = window.location.hash;
+
+      if (!hash) {
+        setCheckingInvite(false);
+        return;
+      }
+
+      const params = new URLSearchParams(hash.substring(1));
+
+      const accessToken = params.get("access_token");
+      const refreshToken = params.get("refresh_token");
+      const type = params.get("type");
+
+      if (type !== "invite" || !accessToken || !refreshToken) {
+        setCheckingInvite(false);
+        return;
+      }
+
+      // Remove tokens from the browser address bar
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+      );
+
+      setLoading(true);
+
+      const { error } = await supabase.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+
+      if (error) {
+        setError("Invitation verification failed. Please request a new invitation.");
+        setLoading(false);
+        setCheckingInvite(false);
+        return;
+      }
+
+      router.replace("/update-password");
+      router.refresh();
+    }
+
+    handleInvite();
+  }, [router, supabase]);
 
   async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -32,6 +82,20 @@ export default function LoginPage() {
 
     router.push("/");
     router.refresh();
+  }
+
+  if (checkingInvite) {
+    return (
+      <main style={{
+        minHeight: "100vh",
+        display: "grid",
+        placeItems: "center",
+        background: "#F8F6EE",
+        color: "#687B52",
+      }}>
+        Checking your invitation...
+      </main>
+    );
   }
 
   return (
@@ -181,7 +245,7 @@ export default function LoginPage() {
               cursor: "pointer",
             }}
           >
-            {loading ? "Signing in..." : "Let's Travel Together ♡"}
+            {loading ? "Please wait..." : "Let's Travel Together ♡"}
           </button>
         </form>
 
