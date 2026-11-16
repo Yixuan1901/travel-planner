@@ -32,10 +32,9 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  const {
-    data: { claims },
-  } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims();
 
+  const claims = data?.claims;
   const pathname = request.nextUrl.pathname;
 
   const isPublicPath =
@@ -43,7 +42,7 @@ export async function updateSession(request: NextRequest) {
     pathname === "/forgot-password" ||
     pathname.startsWith("/auth/");
 
-  if (!claims && !isPublicPath) {
+  if ((!claims || error) && !isPublicPath) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
 
