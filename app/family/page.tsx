@@ -8,6 +8,7 @@ type Member = {
   id: string;
   nickname: string | null;
   role: string;
+  is_active: boolean;
 };
 
 type Invitation = {
@@ -25,6 +26,7 @@ export default function FamilyPage() {
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
+  const [updatingMemberId, setUpdatingMemberId] = useState("");
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] =
     useState<"success" | "error" | "">("");
@@ -35,7 +37,7 @@ export default function FamilyPage() {
     const [memberResult, invitationResult] = await Promise.all([
       supabase
         .from("profiles")
-        .select("id, nickname, role")
+        .select("id, nickname, role, is_active")
         .order("created_at", { ascending: true }),
 
       supabase
@@ -106,6 +108,56 @@ export default function FamilyPage() {
     }
 
     setSending(false);
+  }
+
+  async function handleToggleStatus(member: Member) {
+    const nextStatus = !member.is_active;
+
+    const confirmed = window.confirm(
+      nextStatus
+        ? `Restore access for ${member.nickname}?`
+        : `Suspend access for ${member.nickname}?`
+    );
+
+    if (!confirmed) return;
+
+    setMessage("");
+    setMessageType("");
+    setUpdatingMemberId(member.id);
+
+    try {
+      const response = await fetch("/api/family/status", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          memberId: member.id,
+          isActive: nextStatus,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        setMessage(result.error || "Unable to update member status.");
+        setMessageType("error");
+      } else {
+        setMessage(
+          nextStatus
+            ? "Member access restored successfully."
+            : "Member access suspended successfully."
+        );
+        setMessageType("success");
+
+        await loadData();
+      }
+    } catch {
+      setMessage("Something went wrong. Please try again.");
+      setMessageType("error");
+    }
+
+    setUpdatingMemberId("");
   }
 
   const activeMembers = members.filter(
@@ -214,19 +266,6 @@ export default function FamilyPage() {
               </button>
             </div>
           </form>
-
-          {message && (
-            <p style={{
-              marginTop: "14px",
-              marginBottom: 0,
-              fontSize: "14px",
-              color: messageType === "success"
-                ? "#527747"
-                : "#B45353"
-            }}>
-              {message}
-            </p>
-          )}
         </section>
 
         {/* Pending Invitations */}
@@ -303,7 +342,7 @@ export default function FamilyPage() {
           ))}
         </section>
 
-        {/* Active Members */}
+        {/* Family Members */}
         <section style={{
           background: "#FFFFFF",
           borderRadius: "18px",
@@ -317,7 +356,7 @@ export default function FamilyPage() {
             marginBottom: "24px"
           }}>
             <h2 style={{ fontSize: "19px", margin: 0 }}>
-              Active Members
+              Family Members
             </h2>
 
             <span style={{
@@ -335,7 +374,7 @@ export default function FamilyPage() {
 
           {!loading && activeMembers.length === 0 && (
             <p style={{ color: "#85877B" }}>
-              No active members found.
+              No family members found.
             </p>
           )}
 
@@ -344,6 +383,8 @@ export default function FamilyPage() {
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: "16px",
               padding: "18px 0",
               borderTop: "1px solid #F0EFE8"
             }}>
@@ -381,18 +422,62 @@ export default function FamilyPage() {
                 </div>
               </div>
 
-              <span style={{
-                background: "#EEF2E8",
-                color: "#71845E",
-                padding: "6px 12px",
-                borderRadius: "20px",
-                fontSize: "12px"
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                flexWrap: "wrap"
               }}>
-                Active
-              </span>
+                <span style={{
+                  background: member.is_active ? "#EEF2E8" : "#FCEAEA",
+                  color: member.is_active ? "#71845E" : "#B45353",
+                  padding: "6px 12px",
+                  borderRadius: "20px",
+                  fontSize: "12px"
+                }}>
+                  {member.is_active ? "Active" : "Suspended"}
+                </span>
+
+                {member.role === "member" && (
+                  <button
+                    type="button"
+                    onClick={() => handleToggleStatus(member)}
+                    disabled={updatingMemberId === member.id}
+                    style={{
+                      padding: "8px 13px",
+                      border: "1px solid #DEDCCF",
+                      borderRadius: "9px",
+                      background: "#FFFFFF",
+                      color: member.is_active ? "#B45353" : "#527747",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: updatingMemberId === member.id
+                        ? "not-allowed"
+                        : "pointer",
+                      opacity: updatingMemberId === member.id ? 0.6 : 1
+                    }}
+                  >
+                    {updatingMemberId === member.id
+                      ? "Updating..."
+                      : member.is_active
+                        ? "Suspend"
+                        : "Restore"}
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </section>
+
+        {message && (
+          <p style={{
+            marginTop: "18px",
+            fontSize: "14px",
+            color: messageType === "success" ? "#527747" : "#B45353"
+          }}>
+            {message}
+          </p>
+        )}
 
       </div>
     </main>
