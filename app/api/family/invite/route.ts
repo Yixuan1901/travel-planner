@@ -7,8 +7,8 @@ export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   try {
-    // Verify the current user's login session
     const supabase = await createClient();
+
     const {
       data: { user },
       error: userError,
@@ -21,7 +21,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Only Admin can invite family members
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("role")
@@ -35,10 +34,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // Validate email
     const body = await request.json();
     const email =
-      typeof body.email === "string" ? body.email.trim() : "";
+      typeof body.email === "string"
+        ? body.email.trim().toLowerCase()
+        : "";
 
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -49,7 +49,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // Create a server-only Supabase Admin client
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const secretKey = process.env.SUPABASE_SECRET_KEY;
 
@@ -71,7 +70,20 @@ export async function POST(request: Request) {
       }
     );
 
-    // Send invitation and redirect to the invitation handler
+    const { data: existing } = await adminClient
+      .from("family_invitations")
+      .select("id")
+      .eq("email", email)
+      .eq("status", "pending")
+      .limit(1);
+
+    if (existing && existing.length > 0) {
+      return NextResponse.json(
+        { error: "This email already has a pending invitation." },
+        { status: 409 }
+      );
+    }
+
     const origin = new URL(request.url).origin;
 
     const { error: inviteError } =
@@ -86,10 +98,28 @@ export async function POST(request: Request) {
       );
     }
 
+    const { error: recordError } = await adminClient
+      .from("family_invitations")
+      .insert({
+        email,
+        invited_by: user.id,
+        status: "pending",
+      });
+
+    if (recordError) {
+      return NextResponse.json(
+        {
+          error: "Invitation was sent, but its record could not be saved. Please check the database.",
+        },
+        { status: 500 }
+      );
+    }
+
     return NextResponse.json({
       success: true,
       message: "Invitation sent successfully.",
     });
+
   } catch {
     return NextResponse.json(
       { error: "Something went wrong. Please try again." },
