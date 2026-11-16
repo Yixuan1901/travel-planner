@@ -40,8 +40,10 @@ export async function updateSession(request: NextRequest) {
   const isPublicPath =
     pathname === "/login" ||
     pathname === "/forgot-password" ||
+    pathname === "/account-suspended" ||
     pathname.startsWith("/auth/");
 
+  // Redirect users who are not logged in
   if ((!claims || error) && !isPublicPath) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
@@ -49,5 +51,22 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  // Check whether the logged-in account is active
+  if (claims && !isPublicPath) {
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("is_active")
+      .eq("id", claims.sub as string)
+      .maybeSingle();
+
+    if (profileError || !profile || !profile.is_active) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/account-suspended";
+
+      return NextResponse.redirect(url);
+    }
+  }
+
   return supabaseResponse;
 }
+
