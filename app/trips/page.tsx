@@ -255,17 +255,23 @@ export default function TripsPage() {
   return (
     <main style={pageStyle}>
       <div style={{ maxWidth: "1100px", margin: "0 auto" }}>
-              <div style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "16px",
-          flexWrap: "wrap",
-          marginBottom: "30px",
-        }}>
+
+        {/* Page Header */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "16px",
+            flexWrap: "wrap",
+            marginBottom: "30px",
+          }}
+        >
           <div>
             <button
-              onClick={() => window.location.href = "/"}
+              onClick={() => {
+                window.location.href = "/";
+              }}
               style={{
                 border: "1px solid #DDE2D2",
                 borderRadius: "10px",
@@ -280,40 +286,21 @@ export default function TripsPage() {
               ← Back to Dashboard
             </button>
 
-            <p style={{
-              color: "#9A9A83",
-              fontSize: "12px",
-              letterSpacing: "2px",
-              margin: "0 0 8px",
-            }}>
+            <p
+              style={{
+                color: "#9A9A83",
+                fontSize: "12px",
+                letterSpacing: "2px",
+                margin: "0 0 8px",
+              }}
+            >
               ✈ FAMILY TRAVEL HUB
             </p>
-            <h1 style={{ fontSize: "32px", margin: 0 }}>
-              My Trips
-            </h1>
-            <p style={{ color: "#85877B", marginTop: "9px" }}>
-              All your family adventures, in one place.
-            </p>
-          </div>
 
-          {isAdmin && (
-            <button style={buttonStyle} onClick={openAddForm}>
-              + Create New Trip
-            </button>
-          )}
-        </div>
-          <div>
-            <p style={{
-              color: "#9A9A83",
-              fontSize: "12px",
-              letterSpacing: "2px",
-              margin: "0 0 8px",
-            }}>
-              ✈ FAMILY TRAVEL HUB
-            </p>
             <h1 style={{ fontSize: "32px", margin: 0 }}>
               My Trips
             </h1>
+
             <p style={{ color: "#85877B", marginTop: "9px" }}>
               All your family adventures, in one place.
             </p>
@@ -326,33 +313,40 @@ export default function TripsPage() {
           )}
         </div>
 
+        {/* Error Message */}
         {error && (
-          <div style={{
-            background: "#FCEBE7",
-            color: "#A34E42",
-            padding: "12px 16px",
-            borderRadius: "10px",
-            marginBottom: "18px",
-          }}>
+          <div
+            style={{
+              background: "#FCEBE7",
+              color: "#A34E42",
+              padding: "12px 16px",
+              borderRadius: "10px",
+              marginBottom: "18px",
+            }}
+          >
             {error}
           </div>
         )}
 
+        {/* Trip List */}
         {loading ? (
           <p>Loading your trips...</p>
         ) : trips.length === 0 ? (
-          <div style={{
-            background: "white",
-            border: "1px solid #EAE8DC",
-            borderRadius: "18px",
-            padding: "55px 24px",
-            textAlign: "center",
-          }}>
+          <div
+            style={{
+              background: "white",
+              border: "1px solid #EAE8DC",
+              borderRadius: "18px",
+              padding: "55px 24px",
+              textAlign: "center",
+            }}
+          >
             <div style={{ fontSize: "42px" }}>🧳</div>
             <h2>No trips yet</h2>
             <p style={{ color: "#85877B" }}>
               Your next family adventure starts here.
             </p>
+
             {isAdmin && (
               <button style={buttonStyle} onClick={openAddForm}>
                 Create Your First Trip
@@ -360,18 +354,23 @@ export default function TripsPage() {
             )}
           </div>
         ) : (
-          <div style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))",
-            gap: "20px",
-          }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))",
+              gap: "20px",
+            }}
+          >
             {trips.map((trip) => (
-              <article key={trip.id} style={{
-                background: "white",
-                border: "1px solid #EAE8DC",
-                borderRadius: "17px",
-                overflow: "hidden",
-              }}>
+              <article
+                key={trip.id}
+                style={{
+                  background: "white",
+                  border: "1px solid #EAE8DC",
+                  borderRadius: "17px",
+                  overflow: "hidden",
+                }}
+              >
                 {trip.cover_image_url ? (
                   <img
                     src={trip.cover_image_url}
@@ -383,74 +382,88 @@ export default function TripsPage() {
                     }}
                   />
                 ) : (
-                  <div style={{
-                    height: "145px",
-                    background: "#E9EDDF",
-                    display: "grid",
-                    placeItems: "center",
-                    fontSize: "48px",
-                  }}>
+                  <div
+                    style={{
+                      height: "145px",
+                      background: "#E9EDDF",
+                      display: "grid",
+                      placeItems: "center",
+                      fontSize: "48px",
+                    }}
+                  >
                     ✈️
                   </div>
                 )}
 
                 <div style={{ padding: "20px" }}>
-                  <span style={{
-                    display: "inline-block",
-                    background: "#F1F2E9",
-                    color: "#71845E",
-                    borderRadius: "20px",
-                    padding: "5px 10px",
-                    fontSize: "11px",
-                    fontWeight: 700,
-                  }}>
+                  <span
+                    style={{
+                      display: "inline-block",
+                      background: "#F1F2E9",
+                      color: "#71845E",
+                      borderRadius: "20px",
+                      padding: "5px 10px",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                    }}
+                  >
                     {statusLabels[trip.status] ?? trip.status}
                   </span>
 
-                  <h2 style={{
-                    fontSize: "21px",
-                    margin: "13px 0 5px",
-                  }}>
+                  <h2
+                    style={{
+                      fontSize: "21px",
+                      margin: "13px 0 5px",
+                    }}
+                  >
                     {trip.name}
                   </h2>
 
-                  <p style={{
-                    color: "#85877B",
-                    margin: "0 0 15px",
-                    fontSize: "14px",
-                  }}>
+                  <p
+                    style={{
+                      color: "#85877B",
+                      margin: "0 0 15px",
+                      fontSize: "14px",
+                    }}
+                  >
                     📍 {trip.destination || "Destination not set"}
                   </p>
 
-                  <div style={{
-                    borderTop: "1px solid #F0EFE8",
-                    paddingTop: "13px",
-                    fontSize: "13px",
-                    lineHeight: 2,
-                    color: "#666D5E",
-                  }}>
+                  <div
+                    style={{
+                      borderTop: "1px solid #F0EFE8",
+                      paddingTop: "13px",
+                      fontSize: "13px",
+                      lineHeight: 2,
+                      color: "#666D5E",
+                    }}
+                  >
                     <div>📅 {formatDate(trip.start_date)}</div>
                     <div>↔ {formatDate(trip.end_date)}</div>
                     <div>👨‍👩‍👧‍👦 {trip.traveller_count} travellers</div>
                   </div>
 
                   {trip.notes && (
-                    <p style={{
-                      fontSize: "13px",
-                      color: "#85877B",
-                      lineHeight: 1.6,
-                      marginTop: "12px",
-                    }}>
+                    <p
+                      style={{
+                        fontSize: "13px",
+                        color: "#85877B",
+                        lineHeight: 1.6,
+                        marginTop: "12px",
+                      }}
+                    >
                       {trip.notes}
                     </p>
                   )}
 
                   {isAdmin && (
-                    <div style={{
-                      display: "flex",
-                      gap: "9px",
-                      marginTop: "17px",
-                    }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "9px",
+                        marginTop: "17px",
+                      }}
+                    >
                       <button
                         onClick={() => openEditForm(trip)}
                         style={{
@@ -462,6 +475,7 @@ export default function TripsPage() {
                       >
                         Edit
                       </button>
+
                       <button
                         onClick={() => handleDelete(trip)}
                         style={{
@@ -480,17 +494,20 @@ export default function TripsPage() {
           </div>
         )}
 
+        {/* Add / Edit Trip Form */}
         {showForm && (
-          <div style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(40,45,35,0.45)",
-            display: "grid",
-            placeItems: "center",
-            padding: "16px",
-            zIndex: 100,
-            overflowY: "auto",
-          }}>
+          <div
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(40,45,35,0.45)",
+              display: "grid",
+              placeItems: "center",
+              padding: "16px",
+              zIndex: 100,
+              overflowY: "auto",
+            }}
+          >
             <form
               onSubmit={handleSave}
               style={{
@@ -533,12 +550,14 @@ export default function TripsPage() {
                 />
               </label>
 
-              <div style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: "12px",
-                marginTop: "15px",
-              }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: "12px",
+                  marginTop: "15px",
+                }}
+              >
                 <label>
                   Departure Date
                   <input
@@ -625,12 +644,14 @@ export default function TripsPage() {
                 </p>
               )}
 
-              <div style={{
-                display: "flex",
-                gap: "10px",
-                marginTop: "22px",
-                justifyContent: "flex-end",
-              }}>
+              <div
+                style={{
+                  display: "flex",
+                  gap: "10px",
+                  marginTop: "22px",
+                  justifyContent: "flex-end",
+                }}
+              >
                 <button
                   type="button"
                   onClick={() => setShowForm(false)}
@@ -642,6 +663,7 @@ export default function TripsPage() {
                 >
                   Cancel
                 </button>
+
                 <button
                   type="submit"
                   disabled={saving}
