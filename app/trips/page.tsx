@@ -455,7 +455,20 @@ export default function TripsPage() {
                       {trip.notes}
                     </p>
                   )}
-
+                  {/* Trip Packing List Button */}
+                  <button
+                    onClick={() => {
+                      window.location.href = `/trips/${trip.id}/packing`;
+                    }}
+                    style={{
+                      ...buttonStyle,
+                      width: "100%",
+                      marginTop: "17px",
+                      background: "#71845E",
+                    }}
+                  >
+                    🎒 Packing List
+                  </button>
                   {isAdmin && (
                     <div
                       style={{
