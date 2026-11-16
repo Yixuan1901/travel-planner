@@ -393,6 +393,22 @@ export default function TripPackingPage() {
   return (
     <main style={pageStyle}>
       <div style={{ maxWidth: "1050px", margin: "0 auto" }}>
+                <button
+          onClick={() => window.location.href = "/"}
+          style={{
+            border: "1px solid #DDE2D2",
+            borderRadius: "10px",
+            padding: "9px 14px",
+            background: "#FFFFFF",
+            color: "#536448",
+            fontWeight: 600,
+            cursor: "pointer",
+            marginBottom: "18px",
+          }}
+        >
+          ← Back to Dashboard
+        </button>
+
         <p style={{
           color: "#9A9A83",
           fontSize: "12px",
