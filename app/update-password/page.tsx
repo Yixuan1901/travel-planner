@@ -9,6 +9,7 @@ export default function UpdatePasswordPage() {
   const supabase = createClient();
   const router = useRouter();
 
+  const [nickname, setNickname] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -17,6 +18,11 @@ export default function UpdatePasswordPage() {
   async function handleUpdatePassword(e: React.FormEvent) {
     e.preventDefault();
     setMessage("");
+
+    if (!nickname.trim()) {
+      setMessage("Please enter your nickname.");
+      return;
+    }
 
     if (password.length < 8) {
       setMessage("Password must be at least 8 characters.");
@@ -30,19 +36,33 @@ export default function UpdatePasswordPage() {
 
     setLoading(true);
 
-    const { error } = await supabase.auth.updateUser({
-      password,
-    });
+    // Update account password
+    const { error: passwordError } =
+      await supabase.auth.updateUser({ password });
 
-    setLoading(false);
-
-    if (error) {
-      setMessage(error.message);
+    if (passwordError) {
+      setLoading(false);
+      setMessage(passwordError.message);
       return;
     }
 
-    setMessage("Password updated successfully!");
-    router.push("/login");
+    // Save nickname to the member's profile
+    const { error: nicknameError } = await supabase.rpc(
+      "set_my_nickname",
+      { p_nickname: nickname.trim() }
+    );
+
+    setLoading(false);
+
+    if (nicknameError) {
+      setMessage(
+        "Password updated, but nickname could not be saved. Please try again."
+      );
+      return;
+    }
+
+    router.push("/");
+    router.refresh();
   }
 
   return (
@@ -63,8 +83,24 @@ export default function UpdatePasswordPage() {
           borderRadius: "20px"
         }}
       >
-        <h1>Set Your Password</h1>
-        <p>Create a new password for your account.</p>
+        <h1>Welcome to My Little Travel World 🌿</h1>
+        <p>Complete your family account setup.</p>
+
+        <label>Nickname</label>
+        <input
+          type="text"
+          value={nickname}
+          onChange={(e) => setNickname(e.target.value)}
+          placeholder="e.g. Daddy, Mummy"
+          required
+          maxLength={30}
+          style={{
+            width: "100%",
+            padding: "12px",
+            margin: "8px 0 16px",
+            boxSizing: "border-box"
+          }}
+        />
 
         <label>New Password</label>
         <input
@@ -73,7 +109,12 @@ export default function UpdatePasswordPage() {
           onChange={(e) => setPassword(e.target.value)}
           required
           minLength={8}
-          style={{ width: "100%", padding: "12px", margin: "8px 0 16px" }}
+          style={{
+            width: "100%",
+            padding: "12px",
+            margin: "8px 0 16px",
+            boxSizing: "border-box"
+          }}
         />
 
         <label>Confirm Password</label>
@@ -83,7 +124,12 @@ export default function UpdatePasswordPage() {
           onChange={(e) => setConfirmPassword(e.target.value)}
           required
           minLength={8}
-          style={{ width: "100%", padding: "12px", margin: "8px 0 16px" }}
+          style={{
+            width: "100%",
+            padding: "12px",
+            margin: "8px 0 16px",
+            boxSizing: "border-box"
+          }}
         />
 
         <button
@@ -99,10 +145,12 @@ export default function UpdatePasswordPage() {
             cursor: "pointer"
           }}
         >
-          {loading ? "Updating..." : "Update Password"}
+          {loading ? "Setting up..." : "Complete Setup"}
         </button>
 
-        {message && <p>{message}</p>}
+        {message && (
+          <p style={{ color: "#b45309" }}>{message}</p>
+        )}
       </form>
     </main>
   );
