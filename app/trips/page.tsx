@@ -255,7 +255,7 @@ export default function TripsPage() {
   return (
     <main style={pageStyle}>
       <div style={{ maxWidth: "1100px", margin: "0 auto" }}>
-        <div style={{
+              <div style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
@@ -263,6 +263,45 @@ export default function TripsPage() {
           flexWrap: "wrap",
           marginBottom: "30px",
         }}>
+          <div>
+            <button
+              onClick={() => window.location.href = "/"}
+              style={{
+                border: "1px solid #DDE2D2",
+                borderRadius: "10px",
+                padding: "9px 14px",
+                background: "#FFFFFF",
+                color: "#536448",
+                fontWeight: 600,
+                cursor: "pointer",
+                marginBottom: "18px",
+              }}
+            >
+              ← Back to Dashboard
+            </button>
+
+            <p style={{
+              color: "#9A9A83",
+              fontSize: "12px",
+              letterSpacing: "2px",
+              margin: "0 0 8px",
+            }}>
+              ✈ FAMILY TRAVEL HUB
+            </p>
+            <h1 style={{ fontSize: "32px", margin: 0 }}>
+              My Trips
+            </h1>
+            <p style={{ color: "#85877B", marginTop: "9px" }}>
+              All your family adventures, in one place.
+            </p>
+          </div>
+
+          {isAdmin && (
+            <button style={buttonStyle} onClick={openAddForm}>
+              + Create New Trip
+            </button>
+          )}
+        </div>
           <div>
             <p style={{
               color: "#9A9A83",
