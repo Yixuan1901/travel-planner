@@ -286,7 +286,4 @@ export default function FamilyPage() {
   );
 }
 
-      </div>
-    </main>
-  );
-}
+   
