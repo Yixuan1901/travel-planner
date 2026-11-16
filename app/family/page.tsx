@@ -10,40 +10,65 @@ type Member = {
   role: string;
 };
 
+type Invitation = {
+  id: string;
+  email: string;
+  status: string;
+  created_at: string;
+};
+
 export default function FamilyPage() {
   const supabase = useMemo(() => createClient(), []);
 
   const [members, setMembers] = useState<Member[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState("");
-  const [messageType, setMessageType] = useState<"success" | "error" | "">("");
+  const [messageType, setMessageType] =
+    useState<"success" | "error" | "">("");
 
-  async function loadMembers() {
+  async function loadData() {
     setLoading(true);
 
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id, nickname, role")
-      .order("created_at", { ascending: true });
+    const [memberResult, invitationResult] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("id, nickname, role")
+        .order("created_at", { ascending: true }),
 
-    if (error) {
-      setMessage(error.message);
+      supabase
+        .from("family_invitations")
+        .select("id, email, status, created_at")
+        .eq("status", "pending")
+        .order("created_at", { ascending: false }),
+    ]);
+
+    if (memberResult.error) {
+      setMessage(memberResult.error.message);
       setMessageType("error");
     } else {
-      setMembers(data || []);
+      setMembers(memberResult.data || []);
+    }
+
+    if (invitationResult.error) {
+      setMessage(invitationResult.error.message);
+      setMessageType("error");
+    } else {
+      setInvitations(invitationResult.data || []);
     }
 
     setLoading(false);
   }
 
   useEffect(() => {
-    loadMembers();
+    loadData();
   }, []);
 
   async function handleInvite(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+
     setMessage("");
     setMessageType("");
 
@@ -73,6 +98,7 @@ export default function FamilyPage() {
         setMessage("Invitation sent successfully!");
         setMessageType("success");
         setEmail("");
+        await loadData();
       }
     } catch {
       setMessage("Something went wrong. Please try again.");
@@ -81,6 +107,10 @@ export default function FamilyPage() {
 
     setSending(false);
   }
+
+  const activeMembers = members.filter(
+    (member) => Boolean(member.nickname?.trim())
+  );
 
   return (
     <main style={{
@@ -91,6 +121,7 @@ export default function FamilyPage() {
       fontFamily: "Arial, sans-serif"
     }}>
       <div style={{ maxWidth: "1000px", margin: "0 auto" }}>
+
         <a href="/" style={{
           color: "#71845E",
           textDecoration: "none",
@@ -107,10 +138,14 @@ export default function FamilyPage() {
           Family Members
         </h1>
 
-        <p style={{ color: "#85877B", marginBottom: "32px" }}>
+        <p style={{
+          color: "#85877B",
+          marginBottom: "32px"
+        }}>
           Manage your little travel team.
         </p>
 
+        {/* Invite Member */}
         <section style={{
           background: "#FFFFFF",
           borderRadius: "18px",
@@ -157,8 +192,7 @@ export default function FamilyPage() {
                   padding: "13px 14px",
                   border: "1px solid #DEDCCF",
                   borderRadius: "10px",
-                  fontSize: "14px",
-                  outlineColor: "#879B70"
+                  fontSize: "14px"
                 }}
               />
 
@@ -186,13 +220,90 @@ export default function FamilyPage() {
               marginTop: "14px",
               marginBottom: 0,
               fontSize: "14px",
-              color: messageType === "success" ? "#527747" : "#B45353"
+              color: messageType === "success"
+                ? "#527747"
+                : "#B45353"
             }}>
               {message}
             </p>
           )}
         </section>
 
+        {/* Pending Invitations */}
+        <section style={{
+          background: "#FFFFFF",
+          borderRadius: "18px",
+          padding: "24px",
+          border: "1px solid #EAE8DC",
+          marginBottom: "24px"
+        }}>
+          <div style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: "20px"
+          }}>
+            <h2 style={{ fontSize: "19px", margin: 0 }}>
+              Pending Invitations
+            </h2>
+
+            <span style={{
+              background: "#FFF3DD",
+              color: "#A47735",
+              borderRadius: "20px",
+              padding: "7px 13px",
+              fontSize: "13px"
+            }}>
+              {invitations.length} Pending
+            </span>
+          </div>
+
+          {loading && <p>Loading invitations...</p>}
+
+          {!loading && invitations.length === 0 && (
+            <p style={{ color: "#85877B", fontSize: "14px" }}>
+              No pending invitations.
+            </p>
+          )}
+
+          {!loading && invitations.map((invitation) => (
+            <div key={invitation.id} style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "12px",
+              padding: "16px 0",
+              borderTop: "1px solid #F0EFE8"
+            }}>
+              <div>
+                <div style={{ fontWeight: 600 }}>
+                  {invitation.email}
+                </div>
+                <div style={{
+                  color: "#99998D",
+                  fontSize: "12px",
+                  marginTop: "5px"
+                }}>
+                  Invited on{" "}
+                  {new Date(invitation.created_at).toLocaleDateString()}
+                </div>
+              </div>
+
+              <span style={{
+                background: "#FFF3DD",
+                color: "#A47735",
+                padding: "6px 12px",
+                borderRadius: "20px",
+                fontSize: "12px"
+              }}>
+                Pending
+              </span>
+            </div>
+          ))}
+        </section>
+
+        {/* Active Members */}
         <section style={{
           background: "#FFFFFF",
           borderRadius: "18px",
@@ -216,19 +327,19 @@ export default function FamilyPage() {
               padding: "7px 13px",
               fontSize: "13px"
             }}>
-              {members.length} Members
+              {activeMembers.length} Members
             </span>
           </div>
 
           {loading && <p>Loading family members...</p>}
 
-          {!loading && members.length === 0 && (
+          {!loading && activeMembers.length === 0 && (
             <p style={{ color: "#85877B" }}>
-              No family members found.
+              No active members found.
             </p>
           )}
 
-          {!loading && members.map((member) => (
+          {!loading && activeMembers.map((member) => (
             <div key={member.id} style={{
               display: "flex",
               alignItems: "center",
@@ -255,8 +366,9 @@ export default function FamilyPage() {
 
                 <div>
                   <div style={{ fontWeight: 600 }}>
-                    {member.nickname || "Unnamed Member"}
+                    {member.nickname}
                   </div>
+
                   <div style={{
                     color: "#99998D",
                     fontSize: "13px",
@@ -281,6 +393,7 @@ export default function FamilyPage() {
             </div>
           ))}
         </section>
+
       </div>
     </main>
   );
