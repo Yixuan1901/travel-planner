@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
 
 type Member = {
@@ -11,36 +11,82 @@ type Member = {
 };
 
 export default function FamilyPage() {
+  const supabase = useMemo(() => createClient(), []);
+
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  const [sending, setSending] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState<"success" | "error" | "">("");
 
-  const supabase = createClient();
+  async function loadMembers() {
+    setLoading(true);
 
-  useEffect(() => {
-    async function loadMembers() {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("id, nickname, role")
-        .order("created_at", { ascending: true });
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, nickname, role")
+      .order("created_at", { ascending: true });
 
-      if (error) {
-        setError(error.message);
-      } else {
-        setMembers(data || []);
-      }
-
-      setLoading(false);
+    if (error) {
+      setMessage(error.message);
+      setMessageType("error");
+    } else {
+      setMembers(data || []);
     }
 
+    setLoading(false);
+  }
+
+  useEffect(() => {
     loadMembers();
-  }, [supabase]);
+  }, []);
+
+  async function handleInvite(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setMessage("");
+    setMessageType("");
+
+    if (!email.trim()) {
+      setMessage("Please enter an email address.");
+      setMessageType("error");
+      return;
+    }
+
+    setSending(true);
+
+    try {
+      const response = await fetch("/api/family/invite", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        setMessage(result.error || "Unable to send invitation.");
+        setMessageType("error");
+      } else {
+        setMessage("Invitation sent successfully!");
+        setMessageType("success");
+        setEmail("");
+      }
+    } catch {
+      setMessage("Something went wrong. Please try again.");
+      setMessageType("error");
+    }
+
+    setSending(false);
+  }
 
   return (
     <main style={{
       minHeight: "100vh",
       background: "#F8F6EE",
-      padding: "40px",
+      padding: "40px 20px",
       color: "#394333",
       fontFamily: "Arial, sans-serif"
     }}>
@@ -64,6 +110,88 @@ export default function FamilyPage() {
         <p style={{ color: "#85877B", marginBottom: "32px" }}>
           Manage your little travel team.
         </p>
+
+        <section style={{
+          background: "#FFFFFF",
+          borderRadius: "18px",
+          padding: "24px",
+          border: "1px solid #EAE8DC",
+          marginBottom: "24px"
+        }}>
+          <h2 style={{ fontSize: "19px", marginTop: 0 }}>
+            ✉️ Invite a Family Member
+          </h2>
+
+          <p style={{
+            color: "#85877B",
+            fontSize: "14px",
+            lineHeight: 1.6
+          }}>
+            Send an invitation to let a family member join your travel hub.
+          </p>
+
+          <form onSubmit={handleInvite}>
+            <label style={{
+              display: "block",
+              fontSize: "14px",
+              fontWeight: 600,
+              marginBottom: "8px"
+            }}>
+              Email Address
+            </label>
+
+            <div style={{
+              display: "flex",
+              gap: "10px",
+              flexWrap: "wrap"
+            }}>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="family@example.com"
+                required
+                style={{
+                  flex: "1 1 240px",
+                  minWidth: 0,
+                  padding: "13px 14px",
+                  border: "1px solid #DEDCCF",
+                  borderRadius: "10px",
+                  fontSize: "14px",
+                  outlineColor: "#879B70"
+                }}
+              />
+
+              <button
+                type="submit"
+                disabled={sending}
+                style={{
+                  padding: "13px 22px",
+                  border: "none",
+                  borderRadius: "10px",
+                  background: sending ? "#A9B49B" : "#71845E",
+                  color: "#FFFFFF",
+                  fontSize: "14px",
+                  fontWeight: 600,
+                  cursor: sending ? "not-allowed" : "pointer"
+                }}
+              >
+                {sending ? "Sending..." : "Send Invitation"}
+              </button>
+            </div>
+          </form>
+
+          {message && (
+            <p style={{
+              marginTop: "14px",
+              marginBottom: 0,
+              fontSize: "14px",
+              color: messageType === "success" ? "#527747" : "#B45353"
+            }}>
+              {message}
+            </p>
+          )}
+        </section>
 
         <section style={{
           background: "#FFFFFF",
@@ -94,19 +222,13 @@ export default function FamilyPage() {
 
           {loading && <p>Loading family members...</p>}
 
-          {error && (
-            <p style={{ color: "#B45353" }}>
-              Unable to load members: {error}
-            </p>
-          )}
-
-          {!loading && !error && members.length === 0 && (
+          {!loading && members.length === 0 && (
             <p style={{ color: "#85877B" }}>
               No family members found.
             </p>
           )}
 
-          {!loading && !error && members.map((member) => (
+          {!loading && members.map((member) => (
             <div key={member.id} style={{
               display: "flex",
               alignItems: "center",
@@ -140,7 +262,9 @@ export default function FamilyPage() {
                     fontSize: "13px",
                     marginTop: "4px"
                   }}>
-                    {member.role === "admin" ? "Administrator" : "Family Member"}
+                    {member.role === "admin"
+                      ? "Administrator"
+                      : "Family Member"}
                   </div>
                 </div>
               </div>
@@ -157,6 +281,11 @@ export default function FamilyPage() {
             </div>
           ))}
         </section>
+      </div>
+    </main>
+  );
+}
+
       </div>
     </main>
   );
