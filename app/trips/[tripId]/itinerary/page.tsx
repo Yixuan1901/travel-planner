@@ -120,6 +120,9 @@ export default function ItineraryPage() {
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [form, setForm] = useState<ActivityForm>(emptyForm);
 
+  // Days are expanded by default.
+  const [collapsedDays, setCollapsedDays] = useState<string[]>([]);
+
   const loadItinerary = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -253,7 +256,6 @@ export default function ItineraryPage() {
     });
   }
 
-  // Calculate the daily budget separately for each currency.
   function getDailyBudget(dayItems: ItineraryItem[]) {
     const totals: Record<string, number> = {};
 
@@ -273,9 +275,34 @@ export default function ItineraryPage() {
     return Object.entries(totals).sort(([a], [b]) => a.localeCompare(b));
   }
 
+  function toggleDay(dayId: string) {
+    // Do not collapse a day while its activity form is open.
+    if (formDayId === dayId) return;
+
+    setCollapsedDays((current) =>
+      current.includes(dayId)
+        ? current.filter((id) => id !== dayId)
+        : [...current, dayId]
+    );
+  }
+
+  function expandAllDays() {
+    setCollapsedDays([]);
+  }
+
+  function collapseAllDays() {
+    // Keep the day containing an open form expanded.
+    setCollapsedDays(
+      days
+        .filter((day) => day.id !== formDayId)
+        .map((day) => day.id)
+    );
+  }
+
   function openAddForm(dayId: string) {
     const selectedDay = days.find((day) => day.id === dayId);
 
+    setCollapsedDays((current) => current.filter((id) => id !== dayId));
     setEditingItemId(null);
     setForm({
       ...emptyForm,
@@ -285,6 +312,10 @@ export default function ItineraryPage() {
   }
 
   function openEditForm(item: ItineraryItem) {
+    setCollapsedDays((current) =>
+      current.filter((id) => id !== item.day_id)
+    );
+
     setEditingItemId(item.id);
     setFormDayId(item.day_id);
 
@@ -540,9 +571,29 @@ export default function ItineraryPage() {
           </div>
         ) : (
           <>
-            <p style={{ color: "#85877B", marginBottom: "20px" }}>
-              {days.length} days planned for this trip
-            </p>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "12px",
+                flexWrap: "wrap",
+                marginBottom: "20px",
+              }}
+            >
+              <p style={{ color: "#85877B", margin: 0 }}>
+                {days.length} days planned for this trip
+              </p>
+
+              <div style={{ display: "flex", gap: "8px" }}>
+                <button style={buttonStyle} onClick={expandAllDays}>
+                  Expand All
+                </button>
+                <button style={buttonStyle} onClick={collapseAllDays}>
+                  Collapse All
+                </button>
+              </div>
+            </div>
 
             {days.map((day) => {
               const dayItems = sortActivities(
@@ -550,6 +601,7 @@ export default function ItineraryPage() {
               );
 
               const dailyBudget = getDailyBudget(dayItems);
+              const isCollapsed = collapsedDays.includes(day.id);
 
               return (
                 <section key={day.id} style={cardStyle}>
@@ -580,9 +632,32 @@ export default function ItineraryPage() {
                     </span>
                   </div>
 
-                  <h2 style={{ fontSize: "21px", marginBottom: "6px" }}>
-                    {day.title || `Day ${day.day_number}`}
-                  </h2>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
+                      marginTop: "10px",
+                    }}
+                  >
+                    <h2 style={{ fontSize: "21px", margin: 0 }}>
+                      {day.title || `Day ${day.day_number}`}
+                    </h2>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleDay(day.id)}
+                      disabled={formDayId === day.id}
+                      style={{
+                        ...buttonStyle,
+                        whiteSpace: "nowrap",
+                        opacity: formDayId === day.id ? 0.5 : 1,
+                      }}
+                    >
+                      {isCollapsed ? "＋ Expand" : "－ Collapse"}
+                    </button>
+                  </div>
 
                   {day.location && (
                     <p style={{ color: "#71845E", fontSize: "14px" }}>
@@ -646,254 +721,261 @@ export default function ItineraryPage() {
                     </div>
                   )}
 
-                  <div
-                    style={{
-                      borderLeft: "2px solid #DDE4D2",
-                      padding: "8px 0 8px 17px",
-                      marginTop: "18px",
-                    }}
-                  >
-                    {dayItems.length === 0 ? (
-                      <p style={{ color: "#9A9A83", fontSize: "13px" }}>
-                        No activities added yet.
-                      </p>
-                    ) : (
-                      dayItems.map((item, index) => {
-                        const categoryLabel =
-                          categories.find(
-                            (category) => category.value === item.category
-                          )?.label ?? "📌 Other";
+                  {!isCollapsed && (
+                    <>
+                      <div
+                        style={{
+                          borderLeft: "2px solid #DDE4D2",
+                          padding: "8px 0 8px 17px",
+                          marginTop: "18px",
+                        }}
+                      >
+                        {dayItems.length === 0 ? (
+                          <p style={{ color: "#9A9A83", fontSize: "13px" }}>
+                            No activities added yet.
+                          </p>
+                        ) : (
+                          dayItems.map((item, index) => {
+                            const categoryLabel =
+                              categories.find(
+                                (category) => category.value === item.category
+                              )?.label ?? "📌 Other";
 
-                        const endTime = getEndTime(
-                          item.start_time,
-                          item.duration_minutes
-                        );
+                            const endTime = getEndTime(
+                              item.start_time,
+                              item.duration_minutes
+                            );
 
-                        return (
-                          <div
-                            key={item.id}
-                            style={{
-                              position: "relative",
-                              borderBottom: "1px solid #F0EFE8",
-                              padding: "15px 0",
-                            }}
-                          >
-                            <div
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                gap: "12px",
-                                flexWrap: "wrap",
-                              }}
-                            >
-                              <div style={{ flex: 1, minWidth: "180px" }}>
+                            return (
+                              <div
+                                key={item.id}
+                                style={{
+                                  position: "relative",
+                                  borderBottom: "1px solid #F0EFE8",
+                                  padding: "15px 0",
+                                }}
+                              >
                                 <div
                                   style={{
                                     display: "flex",
-                                    alignItems: "center",
-                                    gap: "8px",
+                                    justifyContent: "space-between",
+                                    gap: "12px",
                                     flexWrap: "wrap",
-                                    marginBottom: "7px",
                                   }}
                                 >
-                                  <span
-                                    style={{
-                                      background: item.is_flight
-                                        ? "#FFF0D9"
-                                        : "#F1F2E9",
-                                      color: item.is_flight
-                                        ? "#A36B28"
-                                        : "#71845E",
-                                      padding: "5px 9px",
-                                      borderRadius: "7px",
-                                      fontSize: "12px",
-                                      fontWeight: 700,
-                                    }}
-                                  >
-                                    {item.is_flight
-                                      ? `✈ ${formatTime(item.start_time)} → ${formatTime(item.arrival_time)}`
-                                      : item.start_time
-                                        ? endTime
-                                          ? `${formatTime(item.start_time)} – ${endTime.time}${endTime.nextDay ? " (+1 day)" : ""}`
-                                          : formatTime(item.start_time)
-                                        : "Time not set"}
-                                  </span>
+                                  <div style={{ flex: 1, minWidth: "180px" }}>
+                                    <div
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "8px",
+                                        flexWrap: "wrap",
+                                        marginBottom: "7px",
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          background: item.is_flight
+                                            ? "#FFF0D9"
+                                            : "#F1F2E9",
+                                          color: item.is_flight
+                                            ? "#A36B28"
+                                            : "#71845E",
+                                          padding: "5px 9px",
+                                          borderRadius: "7px",
+                                          fontSize: "12px",
+                                          fontWeight: 700,
+                                        }}
+                                      >
+                                        {item.is_flight
+                                          ? `✈ ${formatTime(item.start_time)} → ${formatTime(item.arrival_time)}`
+                                          : item.start_time
+                                            ? endTime
+                                              ? `${formatTime(item.start_time)} – ${endTime.time}${endTime.nextDay ? " (+1 day)" : ""}`
+                                              : formatTime(item.start_time)
+                                            : "Time not set"}
+                                      </span>
 
-                                  <span
-                                    style={{
-                                      fontSize: "11px",
-                                      color: "#A0A08E",
-                                    }}
-                                  >
-                                    {item.is_flight ? "✈ Flight" : categoryLabel}
-                                  </span>
-                                </div>
+                                      <span
+                                        style={{
+                                          fontSize: "11px",
+                                          color: "#A0A08E",
+                                        }}
+                                      >
+                                        {item.is_flight
+                                          ? "✈ Flight"
+                                          : categoryLabel}
+                                      </span>
+                                    </div>
 
-                                {item.is_flight && (
-                                  <div
-                                    style={{
-                                      fontSize: "12px",
-                                      color: "#85877B",
-                                      marginBottom: "8px",
-                                      lineHeight: 1.7,
-                                    }}
-                                  >
-                                    <div>
-                                      Departure: {formatDate(day.day_date)} ·{" "}
-                                      {formatTime(item.start_time)}
-                                    </div>
-                                    <div>
-                                      {getTimezoneLabel(item.start_timezone)}
-                                    </div>
-                                    <div style={{ marginTop: "5px" }}>
-                                      Arrival:{" "}
-                                      {item.arrival_date
-                                        ? formatDate(item.arrival_date)
-                                        : "Date not set"}{" "}
-                                      · {formatTime(item.arrival_time)}
-                                    </div>
-                                    <div>
-                                      {getTimezoneLabel(item.arrival_timezone)}
-                                    </div>
+                                    {item.is_flight && (
+                                      <div
+                                        style={{
+                                          fontSize: "12px",
+                                          color: "#85877B",
+                                          marginBottom: "8px",
+                                          lineHeight: 1.7,
+                                        }}
+                                      >
+                                        <div>
+                                          Departure: {formatDate(day.day_date)} ·{" "}
+                                          {formatTime(item.start_time)}
+                                        </div>
+                                        <div>
+                                          {getTimezoneLabel(item.start_timezone)}
+                                        </div>
+                                        <div style={{ marginTop: "5px" }}>
+                                          Arrival:{" "}
+                                          {item.arrival_date
+                                            ? formatDate(item.arrival_date)
+                                            : "Date not set"}{" "}
+                                          · {formatTime(item.arrival_time)}
+                                        </div>
+                                        <div>
+                                          {getTimezoneLabel(item.arrival_timezone)}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {!item.is_flight && (
+                                      <p
+                                        style={{
+                                          fontSize: "11px",
+                                          color: "#A0A08E",
+                                          margin: "0 0 7px",
+                                        }}
+                                      >
+                                        🌐{" "}
+                                        {getTimezoneLabel(item.start_timezone)}
+                                      </p>
+                                    )}
+
+                                    <p
+                                      style={{
+                                        margin: "0 0 6px",
+                                        fontSize: "16px",
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {index + 1}. {item.activity_name}
+                                    </p>
+
+                                    <p
+                                      style={{
+                                        color: "#8B907E",
+                                        fontSize: "12px",
+                                        margin: "0 0 8px",
+                                      }}
+                                    >
+                                      {item.duration_minutes
+                                        ? `⏱ ${item.duration_minutes} min`
+                                        : ""}
+                                      {item.budget_amount !== null
+                                        ? ` · ${item.currency} ${Number(
+                                            item.budget_amount
+                                          ).toLocaleString()}`
+                                        : ""}
+                                    </p>
+
+                                    {item.location && (
+                                      <p
+                                        style={{
+                                          fontSize: "13px",
+                                          color: "#71845E",
+                                          margin: "4px 0",
+                                        }}
+                                      >
+                                        📍 {item.location}
+                                      </p>
+                                    )}
+
+                                    {item.address && (
+                                      <p
+                                        style={{
+                                          fontSize: "12px",
+                                          color: "#85877B",
+                                          margin: "4px 0",
+                                        }}
+                                      >
+                                        {item.address}
+                                      </p>
+                                    )}
+
+                                    {item.google_maps_url && (
+                                      <a
+                                        href={item.google_maps_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{
+                                          color: "#71845E",
+                                          fontSize: "12px",
+                                          fontWeight: 600,
+                                        }}
+                                      >
+                                        🗺️ Open in Google Maps ↗
+                                      </a>
+                                    )}
+
+                                    {item.notes && (
+                                      <p
+                                        style={{
+                                          fontSize: "12px",
+                                          color: "#85877B",
+                                          margin: "7px 0 0",
+                                        }}
+                                      >
+                                        📝 {item.notes}
+                                      </p>
+                                    )}
                                   </div>
-                                )}
 
-                                {!item.is_flight && (
-                                  <p
-                                    style={{
-                                      fontSize: "11px",
-                                      color: "#A0A08E",
-                                      margin: "0 0 7px",
-                                    }}
-                                  >
-                                    🌐 {getTimezoneLabel(item.start_timezone)}
-                                  </p>
-                                )}
-
-                                <p
-                                  style={{
-                                    margin: "0 0 6px",
-                                    fontSize: "16px",
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  {index + 1}. {item.activity_name}
-                                </p>
-
-                                <p
-                                  style={{
-                                    color: "#8B907E",
-                                    fontSize: "12px",
-                                    margin: "0 0 8px",
-                                  }}
-                                >
-                                  {item.duration_minutes
-                                    ? `⏱ ${item.duration_minutes} min`
-                                    : ""}
-                                  {item.budget_amount !== null
-                                    ? ` · ${item.currency} ${Number(
-                                        item.budget_amount
-                                      ).toLocaleString()}`
-                                    : ""}
-                                </p>
-
-                                {item.location && (
-                                  <p
-                                    style={{
-                                      fontSize: "13px",
-                                      color: "#71845E",
-                                      margin: "4px 0",
-                                    }}
-                                  >
-                                    📍 {item.location}
-                                  </p>
-                                )}
-
-                                {item.address && (
-                                  <p
-                                    style={{
-                                      fontSize: "12px",
-                                      color: "#85877B",
-                                      margin: "4px 0",
-                                    }}
-                                  >
-                                    {item.address}
-                                  </p>
-                                )}
-
-                                {item.google_maps_url && (
-                                  <a
-                                    href={item.google_maps_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    style={{
-                                      color: "#71845E",
-                                      fontSize: "12px",
-                                      fontWeight: 600,
-                                    }}
-                                  >
-                                    🗺️ Open in Google Maps ↗
-                                  </a>
-                                )}
-
-                                {item.notes && (
-                                  <p
-                                    style={{
-                                      fontSize: "12px",
-                                      color: "#85877B",
-                                      margin: "7px 0 0",
-                                    }}
-                                  >
-                                    📝 {item.notes}
-                                  </p>
-                                )}
-                              </div>
-
-                              {isAdmin && (
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    gap: "7px",
-                                    alignItems: "flex-start",
-                                  }}
-                                >
-                                  <button
-                                    style={buttonStyle}
-                                    onClick={() => openEditForm(item)}
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    style={{
-                                      ...buttonStyle,
-                                      color: "#A34E42",
-                                      borderColor: "#EAD5D0",
-                                    }}
-                                    onClick={() => deleteActivity(item)}
-                                  >
-                                    Delete
-                                  </button>
+                                  {isAdmin && (
+                                    <div
+                                      style={{
+                                        display: "flex",
+                                        gap: "7px",
+                                        alignItems: "flex-start",
+                                      }}
+                                    >
+                                      <button
+                                        style={buttonStyle}
+                                        onClick={() => openEditForm(item)}
+                                      >
+                                        Edit
+                                      </button>
+                                      <button
+                                        style={{
+                                          ...buttonStyle,
+                                          color: "#A34E42",
+                                          borderColor: "#EAD5D0",
+                                        }}
+                                        onClick={() => deleteActivity(item)}
+                                      >
+                                        Delete
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
 
-                  {isAdmin && (
-                    <button
-                      onClick={() => openAddForm(day.id)}
-                      style={{
-                        ...buttonStyle,
-                        background: "#E9EDDF",
-                        border: "none",
-                        marginTop: "15px",
-                      }}
-                    >
-                      + Add Activity
-                    </button>
+                      {isAdmin && (
+                        <button
+                          onClick={() => openAddForm(day.id)}
+                          style={{
+                            ...buttonStyle,
+                            background: "#E9EDDF",
+                            border: "none",
+                            marginTop: "15px",
+                          }}
+                        >
+                          + Add Activity
+                        </button>
+                      )}
+                    </>
                   )}
 
                   {formDayId === day.id && isAdmin && (
