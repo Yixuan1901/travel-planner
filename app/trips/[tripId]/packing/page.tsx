@@ -5,31 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "../../../../utils/supabase/client";
 
-type Profile = {
-  id: string;
-  full_name: string | null;
-  nickname: string | null;
-  role: string;
-};
-
-type PackingItem = {
-  id: string;
-  trip_id: string;
-  template_item_id: string | null;
-  category: string;
-  item_name: string;
-  quantity: number;
-  notes: string | null;
-  assigned_to: string | null;
-};
-
-type Progress = {
-  packing_item_id: string;
-  user_id: string;
-  is_packed: boolean;
-  packed_at: string | null;
-};
-
 const CATEGORIES = [
   "Documents & Money",
   "Electronics",
@@ -40,27 +15,66 @@ const CATEGORIES = [
   "Miscellaneous",
 ];
 
+type TemplateItem = {
+  id: string;
+  category: string;
+  item_name: string;
+  default_quantity: number;
+  notes: string | null;
+  sort_order: number;
+};
+
+type PersonalItem = {
+  id: string;
+  trip_id: string;
+  user_id: string;
+  template_item_id: string | null;
+  category: string;
+  item_name: string;
+  quantity: number;
+  notes: string | null;
+  is_packed: boolean;
+  sort_order: number;
+};
+
+type ItemForm = {
+  category: string;
+  item_name: string;
+  quantity: string;
+  notes: string;
+};
+
+const EMPTY_FORM: ItemForm = {
+  category: "Documents & Money",
+  item_name: "",
+  quantity: "1",
+  notes: "",
+};
+
 export default function TripPackingPage() {
   const supabase = useMemo(() => createClient(), []);
   const params = useParams();
   const tripId = params.tripId as string;
 
   const [tripName, setTripName] = useState("");
-  const [role, setRole] = useState("");
   const [userId, setUserId] = useState("");
-  const [items, setItems] = useState<PackingItem[]>([]);
-  const [members, setMembers] = useState<Profile[]>([]);
-  const [progress, setProgress] = useState<Progress[]>([]);
+  const [items, setItems] = useState<PersonalItem[]>([]);
+  const [masterItems, setMasterItems] = useState<TemplateItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [copying, setCopying] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [expanded, setExpanded] = useState<string[]>(CATEGORIES);
-
-  const isAdmin = role === "admin";
+  const [masterExpanded, setMasterExpanded] = useState<string[]>([]);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<ItemForm>(EMPTY_FORM);
 
   async function loadPage() {
     setLoading(true);
     setError("");
+    setSuccess("");
 
     const {
       data: { user },
@@ -73,20 +87,6 @@ export default function TripPackingPage() {
     }
 
     setUserId(user.id);
-
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .single();
-
-    if (profileError) {
-      setError(profileError.message);
-      setLoading(false);
-      return;
-    }
-
-    setRole(profile?.role ?? "");
 
     const { data: trip, error: tripError } = await supabase
       .from("trips")
@@ -102,50 +102,48 @@ export default function TripPackingPage() {
 
     setTripName(trip.name);
 
-    const { data: packingItems, error: itemsError } = await supabase
-      .from("trip_packing_items")
-      .select("*")
-      .eq("trip_id", tripId)
-      .order("category")
+    const { data: template, error: templateError } = await supabase
+      .from("packing_templates")
+      .select("id")
+      .eq("name", "My Master Travel Checklist")
+      .single();
+
+    if (templateError) {
+      setError(templateError.message);
+      setLoading(false);
+      return;
+    }
+
+    const { data: masterData, error: masterError } = await supabase
+      .from("packing_template_items")
+      .select("id, category, item_name, default_quantity, notes, sort_order")
+      .eq("template_id", template.id)
       .order("sort_order");
 
-    if (itemsError) {
-      setError(itemsError.message);
+    if (masterError) {
+      setError(masterError.message);
       setLoading(false);
       return;
     }
 
-    setItems((packingItems ?? []) as PackingItem[]);
+    setMasterItems((masterData ?? []) as TemplateItem[]);
 
-    const { data: progressData, error: progressError } = await supabase
-      .from("trip_packing_progress")
-      .select("*");
+    const { data: personalData, error: personalError } = await supabase
+      .from("personal_trip_packing_items")
+      .select("*")
+      .eq("trip_id", tripId)
+      .eq("user_id", user.id)
+      .order("category")
+      .order("sort_order")
+      .order("created_at");
 
-    if (progressError) {
-      setError(progressError.message);
+    if (personalError) {
+      setError(personalError.message);
       setLoading(false);
       return;
     }
 
-    setProgress((progressData ?? []) as Progress[]);
-
-    if (profile?.role === "admin") {
-      const { data: profiles, error: membersError } = await supabase
-        .from("profiles")
-        .select("id, full_name, nickname, role")
-        .eq("role", "member")
-        .eq("is_active", true)
-        .order("nickname");
-
-      if (membersError) {
-        setError(membersError.message);
-        setLoading(false);
-        return;
-      }
-
-      setMembers((profiles ?? []) as Profile[]);
-    }
-
+    setItems((personalData ?? []) as PersonalItem[]);
     setLoading(false);
   }
 
@@ -153,82 +151,195 @@ export default function TripPackingPage() {
     if (tripId) loadPage();
   }, [tripId]);
 
+  function openAddForm() {
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    setShowForm(true);
+    setError("");
+    setSuccess("");
+  }
+
+  function openEditForm(item: PersonalItem) {
+    setEditingId(item.id);
+    setForm({
+      category: item.category,
+      item_name: item.item_name,
+      quantity: String(item.quantity),
+      notes: item.notes ?? "",
+    });
+    setShowForm(true);
+    setError("");
+    setSuccess("");
+  }
+
+  function closeForm() {
+    setShowForm(false);
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+  }
+
+  async function saveItem() {
+    const name = form.item_name.trim();
+    const quantity = Number(form.quantity);
+
+    if (!name) {
+      setError("Please enter an item name.");
+      return;
+    }
+
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      setError("Quantity must be a whole number of at least 1.");
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    setSuccess("");
+
+    if (editingId) {
+      const { error: updateError } = await supabase
+        .from("personal_trip_packing_items")
+        .update({
+          category: form.category,
+          item_name: name,
+          quantity,
+          notes: form.notes.trim() || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", editingId)
+        .eq("trip_id", tripId)
+        .eq("user_id", userId);
+
+      if (updateError) {
+        setError(updateError.message);
+        setSaving(false);
+        return;
+      }
+
+      setSuccess("Item updated successfully.");
+    } else {
+      const { error: insertError } = await supabase
+        .from("personal_trip_packing_items")
+        .insert({
+          trip_id: tripId,
+          user_id: userId,
+          category: form.category,
+          item_name: name,
+          quantity,
+          notes: form.notes.trim() || null,
+          is_packed: false,
+          sort_order: items.length + 1,
+        });
+
+      if (insertError) {
+        setError(insertError.message);
+        setSaving(false);
+        return;
+      }
+
+      setSuccess("Item added successfully.");
+    }
+
+    closeForm();
+    setSaving(false);
+    await loadPage();
+  }
+
+  async function togglePacked(item: PersonalItem) {
+    setError("");
+
+    const { error: updateError } = await supabase
+      .from("personal_trip_packing_items")
+      .update({
+        is_packed: !item.is_packed,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", item.id)
+      .eq("user_id", userId)
+      .eq("trip_id", tripId);
+
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+
+    setItems((current) =>
+      current.map((entry) =>
+        entry.id === item.id
+          ? { ...entry, is_packed: !item.is_packed }
+          : entry
+      )
+    );
+  }
+
+  async function deleteItem(item: PersonalItem) {
+    if (!window.confirm(`Delete "${item.item_name}" from your list?`)) {
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+
+    const { error: deleteError } = await supabase
+      .from("personal_trip_packing_items")
+      .delete()
+      .eq("id", item.id)
+      .eq("user_id", userId)
+      .eq("trip_id", tripId);
+
+    if (deleteError) {
+      setError(deleteError.message);
+      return;
+    }
+
+    setItems((current) => current.filter((entry) => entry.id !== item.id));
+    setSuccess("Item deleted.");
+  }
+
   async function copyMasterChecklist() {
+    if (masterItems.length === 0) {
+      setError("The Master Checklist is empty.");
+      return;
+    }
+
     const confirmed = window.confirm(
-      "Copy all Master Checklist items into this trip?"
+      "Copy all Master Checklist items into your Personal Packing List? Existing items will not be duplicated."
     );
 
     if (!confirmed) return;
 
     setCopying(true);
     setError("");
+    setSuccess("");
 
-    const { data: template, error: templateError } = await supabase
-      .from("packing_templates")
-      .select("id")
-      .eq("name", "My Master Travel Checklist")
-      .single();
-
-    if (templateError || !template) {
-      setError(templateError?.message || "Master template not found.");
-      setCopying(false);
-      return;
-    }
-
-    const { data: templateItems, error: templateItemsError } =
-      await supabase
-        .from("packing_template_items")
-        .select("*")
-        .eq("template_id", template.id)
-        .order("sort_order");
-
-    if (templateItemsError) {
-      setError(templateItemsError.message);
-      setCopying(false);
-      return;
-    }
-
-    const { data: existingItems, error: existingError } = await supabase
-      .from("trip_packing_items")
-      .select("template_item_id")
-      .eq("trip_id", tripId);
-
-    if (existingError) {
-      setError(existingError.message);
-      setCopying(false);
-      return;
-    }
-
-    const existingIds = new Set(
-      (existingItems ?? []).map((item) => item.template_item_id)
+    const existingTemplateIds = new Set(
+      items
+        .map((item) => item.template_item_id)
+        .filter((id): id is string => Boolean(id))
     );
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    const newItems = (templateItems ?? [])
-      .filter((item) => !existingIds.has(item.id))
+    const newItems = masterItems
+      .filter((item) => !existingTemplateIds.has(item.id))
       .map((item) => ({
         trip_id: tripId,
+        user_id: userId,
         template_item_id: item.id,
         category: item.category,
         item_name: item.item_name,
         quantity: item.default_quantity,
         notes: item.notes,
-        assigned_to: null,
-        created_by: user?.id,
+        is_packed: false,
         sort_order: item.sort_order,
       }));
 
     if (newItems.length === 0) {
-      setError("All Master Checklist items have already been copied.");
+      setSuccess("All Master Checklist items are already in your list.");
       setCopying(false);
       return;
     }
 
     const { error: insertError } = await supabase
-      .from("trip_packing_items")
+      .from("personal_trip_packing_items")
       .insert(newItems);
 
     if (insertError) {
@@ -238,128 +349,29 @@ export default function TripPackingPage() {
     }
 
     setCopying(false);
+    setSuccess(`${newItems.length} items copied to your Personal Packing List.`);
     await loadPage();
-  }
-
-  async function assignMember(item: PackingItem, memberId: string) {
-    setError("");
-
-    const assignedTo = memberId || null;
-
-    const { error: updateError } = await supabase
-      .from("trip_packing_items")
-      .update({
-        assigned_to: assignedTo,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", item.id)
-      .eq("trip_id", tripId);
-
-    if (updateError) {
-      setError(updateError.message);
-      return;
-    }
-
-    if (assignedTo) {
-      const { error: progressError } = await supabase
-        .from("trip_packing_progress")
-        .upsert(
-          {
-            packing_item_id: item.id,
-            user_id: assignedTo,
-            is_packed: false,
-            packed_at: null,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "packing_item_id,user_id" }
-        );
-
-      if (progressError) {
-        setError(progressError.message);
-      }
-    }
-
-    await loadPage();
-  }
-
-  async function updateProgress(item: PackingItem, checked: boolean) {
-    const { error: updateError } = await supabase
-      .from("trip_packing_progress")
-      .upsert(
-        {
-          packing_item_id: item.id,
-          user_id: userId,
-          is_packed: checked,
-          packed_at: checked ? new Date().toISOString() : null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "packing_item_id,user_id" }
-      );
-
-    if (updateError) {
-      setError(updateError.message);
-      return;
-    }
-
-    await loadPage();
-  }
-
-  async function deleteItem(item: PackingItem) {
-    if (!window.confirm(`Delete "${item.item_name}" from this trip?`)) {
-      return;
-    }
-
-    const { error: deleteError } = await supabase
-      .from("trip_packing_items")
-      .delete()
-      .eq("id", item.id)
-      .eq("trip_id", tripId);
-
-    if (deleteError) {
-      setError(deleteError.message);
-      return;
-    }
-
-    await loadPage();
-  }
-
-  function memberName(id: string | null) {
-    if (!id) return "Unassigned";
-
-    const member = members.find((person) => person.id === id);
-
-    return member?.nickname || member?.full_name || "Family member";
-  }
-
-  function isPacked(item: PackingItem) {
-    return progress.some(
-      (p) =>
-        p.packing_item_id === item.id &&
-        p.user_id === userId &&
-        p.is_packed
-    );
   }
 
   function toggleCategory(category: string) {
     setExpanded((current) =>
       current.includes(category)
-        ? current.filter((c) => c !== category)
+        ? current.filter((value) => value !== category)
         : [...current, category]
     );
   }
 
-  const assignedItems = items.filter((item) => item.assigned_to);
-  const packedItems = assignedItems.filter((item) =>
-    progress.some(
-      (p) =>
-        p.packing_item_id === item.id &&
-        p.user_id === item.assigned_to &&
-        p.is_packed
-    )
-  );
+  function toggleMasterCategory(category: string) {
+    setMasterExpanded((current) =>
+      current.includes(category)
+        ? current.filter((value) => value !== category)
+        : [...current, category]
+    );
+  }
 
-  const completion = assignedItems.length
-    ? Math.round((packedItems.length / assignedItems.length) * 100)
+  const packedCount = items.filter((item) => item.is_packed).length;
+  const completion = items.length
+    ? Math.round((packedCount / items.length) * 100)
     : 0;
 
   const pageStyle: React.CSSProperties = {
@@ -380,21 +392,22 @@ export default function TripPackingPage() {
     cursor: "pointer",
   };
 
-  const selectStyle: React.CSSProperties = {
-    padding: "8px",
+  const inputStyle: React.CSSProperties = {
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "11px",
     border: "1px solid #E5E3D8",
     borderRadius: "8px",
     background: "white",
     color: "#394333",
-    maxWidth: "155px",
-    fontSize: "12px",
+    fontSize: "14px",
   };
 
   return (
     <main style={pageStyle}>
       <div style={{ maxWidth: "1050px", margin: "0 auto" }}>
-                <button
-          onClick={() => window.location.href = "/"}
+        <button
+          onClick={() => (window.location.href = "/")}
           style={{
             border: "1px solid #DDE2D2",
             borderRadius: "10px",
@@ -409,11 +422,13 @@ export default function TripPackingPage() {
           ← Back to Dashboard
         </button>
 
-        <p style={{
-          color: "#9A9A83",
-          fontSize: "12px",
-          letterSpacing: "2px",
-        }}>
+        <p
+          style={{
+            color: "#9A9A83",
+            fontSize: "12px",
+            letterSpacing: "2px",
+          }}
+        >
           ✈ FAMILY TRAVEL HUB
         </p>
 
@@ -422,18 +437,34 @@ export default function TripPackingPage() {
         </h1>
 
         <p style={{ color: "#85877B", marginTop: 0 }}>
-          Everyone's packing progress, all in one place.
+          Your own packing list for this trip.
         </p>
 
         {error && (
-          <div style={{
-            background: "#FCEBE7",
-            color: "#A34E42",
-            padding: "12px 16px",
-            borderRadius: "10px",
-            margin: "18px 0",
-          }}>
+          <div
+            style={{
+              background: "#FCEBE7",
+              color: "#A34E42",
+              padding: "12px 16px",
+              borderRadius: "10px",
+              margin: "18px 0",
+            }}
+          >
             {error}
+          </div>
+        )}
+
+        {success && (
+          <div
+            style={{
+              background: "#EAF1E5",
+              color: "#536448",
+              padding: "12px 16px",
+              borderRadius: "10px",
+              margin: "18px 0",
+            }}
+          >
+            {success}
           </div>
         )}
 
@@ -441,133 +472,200 @@ export default function TripPackingPage() {
           <p>Loading packing list...</p>
         ) : (
           <>
-            {isAdmin && (
-              <section style={{
+            <section
+              style={{
                 background: "white",
                 border: "1px solid #EAE8DC",
                 borderRadius: "15px",
                 padding: "20px",
                 margin: "22px 0",
-              }}>
-                <div style={{
+              }}
+            >
+              <div
+                style={{
                   display: "flex",
                   justifyContent: "space-between",
                   gap: "15px",
                   flexWrap: "wrap",
                   alignItems: "center",
-                }}>
-                  <div>
-                    <strong>Master Checklist</strong>
-                    <p style={{
+                }}
+              >
+                <div>
+                  <strong>My Personal Packing List</strong>
+                  <p
+                    style={{
                       color: "#85877B",
                       fontSize: "13px",
                       margin: "6px 0 0",
-                    }}>
-                      {items.length} items currently in this trip.
-                    </p>
-                  </div>
-
-                  <button
-                    style={buttonStyle}
-                    onClick={copyMasterChecklist}
-                    disabled={copying}
+                    }}
                   >
-                    {copying ? "Copying..." : "＋ Copy Master Checklist"}
+                    {items.length} items · {packedCount} packed
+                  </p>
+                </div>
+
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <button style={buttonStyle} onClick={openAddForm}>
+                    ＋ Add Item
                   </button>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: "#EAECE3",
+                  height: "10px",
+                  borderRadius: "20px",
+                  overflow: "hidden",
+                  margin: "15px 0 8px",
+                }}
+              >
+                <div
+                  style={{
+                    background: "#71845E",
+                    height: "100%",
+                    width: `${completion}%`,
+                    borderRadius: "20px",
+                    transition: "width 0.2s",
+                  }}
+                />
+              </div>
+
+              <p
+                style={{
+                  color: "#85877B",
+                  fontSize: "12px",
+                  margin: 0,
+                }}
+              >
+                {completion}% completed · Only you can manage this list.
+              </p>
+            </section>
+
+            {showForm && (
+              <section
+                style={{
+                  background: "white",
+                  border: "1px solid #EAE8DC",
+                  borderRadius: "15px",
+                  padding: "20px",
+                  marginBottom: "20px",
+                }}
+              >
+                <h2 style={{ fontSize: "18px", marginTop: 0 }}>
+                  {editingId ? "Edit Item" : "Add New Item"}
+                </h2>
+
+                <div style={{ display: "grid", gap: "13px" }}>
+                  <label>
+                    <span style={{ fontSize: "13px", fontWeight: 600 }}>
+                      Item Name
+                    </span>
+                    <input
+                      style={{ ...inputStyle, marginTop: "6px" }}
+                      value={form.item_name}
+                      onChange={(e) =>
+                        setForm({ ...form, item_name: e.target.value })
+                      }
+                      placeholder="e.g. Passport"
+                    />
+                  </label>
+
+                  <label>
+                    <span style={{ fontSize: "13px", fontWeight: 600 }}>
+                      Category
+                    </span>
+                    <select
+                      style={{ ...inputStyle, marginTop: "6px" }}
+                      value={form.category}
+                      onChange={(e) =>
+                        setForm({ ...form, category: e.target.value })
+                      }
+                    >
+                      {CATEGORIES.map((category) => (
+                        <option key={category} value={category}>
+                          {category}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label>
+                    <span style={{ fontSize: "13px", fontWeight: 600 }}>
+                      Quantity
+                    </span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      style={{ ...inputStyle, marginTop: "6px" }}
+                      value={form.quantity}
+                      onChange={(e) =>
+                        setForm({ ...form, quantity: e.target.value })
+                      }
+                    />
+                  </label>
+
+                  <label>
+                    <span style={{ fontSize: "13px", fontWeight: 600 }}>
+                      Notes (optional)
+                    </span>
+                    <textarea
+                      style={{
+                        ...inputStyle,
+                        marginTop: "6px",
+                        minHeight: "75px",
+                        resize: "vertical",
+                      }}
+                      value={form.notes}
+                      onChange={(e) =>
+                        setForm({ ...form, notes: e.target.value })
+                      }
+                      placeholder="Any reminders..."
+                    />
+                  </label>
+
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <button
+                      style={buttonStyle}
+                      onClick={saveItem}
+                      disabled={saving}
+                    >
+                      {saving ? "Saving..." : "Save Item"}
+                    </button>
+
+                    <button
+                      onClick={closeForm}
+                      style={{
+                        border: "1px solid #DDE2D2",
+                        borderRadius: "10px",
+                        padding: "11px 16px",
+                        background: "white",
+                        color: "#536448",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               </section>
             )}
 
-            <section style={{
-              background: "white",
-              border: "1px solid #EAE8DC",
-              borderRadius: "15px",
-              padding: "20px",
-              marginBottom: "20px",
-            }}>
-              <div style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}>
-                <strong>Family Packing Progress</strong>
-                <strong style={{ color: "#71845E", fontSize: "22px" }}>
-                  {completion}%
-                </strong>
-              </div>
-
-              <div style={{
-                background: "#EAECE3",
-                height: "10px",
-                borderRadius: "20px",
-                overflow: "hidden",
-                margin: "13px 0",
-              }}>
-                <div style={{
-                  background: "#71845E",
-                  height: "100%",
-                  width: `${completion}%`,
-                  borderRadius: "20px",
-                }} />
-              </div>
-
-              <p style={{
-                color: "#85877B",
-                fontSize: "13px",
-                marginBottom: 0,
-              }}>
-                {packedItems.length} of {assignedItems.length} assigned items packed
-              </p>
-
-              {isAdmin && members.map((member) => {
-                const memberItems = items.filter(
-                  (item) => item.assigned_to === member.id
-                );
-                const memberPacked = memberItems.filter((item) =>
-                  progress.some(
-                    (p) =>
-                      p.packing_item_id === item.id &&
-                      p.user_id === member.id &&
-                      p.is_packed
-                  )
-                );
-
-                return (
-                  <div key={member.id} style={{
-                    borderTop: "1px solid #F0EFE8",
-                    padding: "12px 0 0",
-                    marginTop: "12px",
-                  }}>
-                    <div style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      fontSize: "13px",
-                    }}>
-                      <strong>
-                        {member.nickname || member.full_name || "Member"}
-                      </strong>
-                      <span style={{ color: "#71845E" }}>
-                        {memberPacked.length} / {memberItems.length}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </section>
-
             {items.length === 0 ? (
-              <div style={{
-                background: "white",
-                borderRadius: "15px",
-                padding: "45px 20px",
-                textAlign: "center",
-              }}>
+              <div
+                style={{
+                  background: "white",
+                  borderRadius: "15px",
+                  padding: "40px 20px",
+                  textAlign: "center",
+                  marginBottom: "20px",
+                }}
+              >
                 <div style={{ fontSize: "42px" }}>🧳</div>
-                <h2>Your packing list is empty</h2>
+                <h2>Your personal list is empty</h2>
                 <p style={{ color: "#85877B" }}>
-                  {isAdmin
-                    ? "Copy your Master Checklist to get started."
-                    : "Your admin has not added packing items yet."}
+                  Add your own items or copy items from the Master Checklist below.
                 </p>
               </div>
             ) : (
@@ -579,13 +677,16 @@ export default function TripPackingPage() {
                 if (categoryItems.length === 0) return null;
 
                 return (
-                  <section key={category} style={{
-                    background: "white",
-                    border: "1px solid #EAE8DC",
-                    borderRadius: "15px",
-                    marginBottom: "13px",
-                    overflow: "hidden",
-                  }}>
+                  <section
+                    key={category}
+                    style={{
+                      background: "white",
+                      border: "1px solid #EAE8DC",
+                      borderRadius: "15px",
+                      marginBottom: "13px",
+                      overflow: "hidden",
+                    }}
+                  >
                     <button
                       onClick={() => toggleCategory(category)}
                       style={{
@@ -608,12 +709,10 @@ export default function TripPackingPage() {
 
                     {expanded.includes(category) && (
                       <div style={{ padding: "5px 17px 12px" }}>
-                        {categoryItems.map((item) => {
-                          const canUpdate =
-                            !isAdmin && item.assigned_to === userId;
-
-                          return (
-                            <div key={item.id} style={{
+                        {categoryItems.map((item) => (
+                          <div
+                            key={item.id}
+                            style={{
                               display: "flex",
                               justifyContent: "space-between",
                               alignItems: "center",
@@ -621,106 +720,219 @@ export default function TripPackingPage() {
                               padding: "12px 0",
                               borderBottom: "1px solid #F0EFE8",
                               flexWrap: "wrap",
-                            }}>
-                              <div style={{
+                            }}
+                          >
+                            <div
+                              style={{
                                 display: "flex",
                                 alignItems: "center",
                                 gap: "10px",
                                 flex: 1,
                                 minWidth: "150px",
-                              }}>
-                                {canUpdate && (
-                                  <input
-                                    type="checkbox"
-                                    checked={isPacked(item)}
-                                    onChange={(e) =>
-                                      updateProgress(item, e.target.checked)
-                                    }
-                                    style={{
-                                      width: "18px",
-                                      height: "18px",
-                                      accentColor: "#71845E",
-                                    }}
-                                  />
-                                )}
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={item.is_packed}
+                                onChange={() => togglePacked(item)}
+                                style={{
+                                  width: "18px",
+                                  height: "18px",
+                                  accentColor: "#71845E",
+                                }}
+                              />
 
-                                <div>
-                                  <div style={{
+                              <div>
+                                <div
+                                  style={{
                                     fontSize: "14px",
                                     fontWeight: 600,
-                                    textDecoration:
-                                      isPacked(item) ? "line-through" : "none",
-                                    color: isPacked(item) ? "#9A9A83" : "#394333",
-                                  }}>
-                                    {item.item_name}
-                                    {item.quantity > 1
-                                      ? ` × ${item.quantity}`
-                                      : ""}
-                                  </div>
-                                  <div style={{
-                                    color: "#9A9A83",
-                                    fontSize: "12px",
-                                    marginTop: "4px",
-                                  }}>
-                                    {isAdmin
-                                      ? memberName(item.assigned_to)
-                                      : item.assigned_to === userId
-                                      ? "Assigned to you"
-                                      : ""}
-                                  </div>
+                                    textDecoration: item.is_packed
+                                      ? "line-through"
+                                      : "none",
+                                    color: item.is_packed
+                                      ? "#9A9A83"
+                                      : "#394333",
+                                  }}
+                                >
+                                  {item.item_name}
+                                  {item.quantity > 1
+                                    ? ` × ${item.quantity}`
+                                    : ""}
                                 </div>
-                              </div>
 
-                              {isAdmin && (
-                                <div style={{
-                                  display: "flex",
-                                  gap: "7px",
-                                  alignItems: "center",
-                                }}>
-                                  <select
-                                    style={selectStyle}
-                                    value={item.assigned_to ?? ""}
-                                    onChange={(e) =>
-                                      assignMember(item, e.target.value)
-                                    }
-                                  >
-                                    <option value="">Unassigned</option>
-                                    {members.map((member) => (
-                                      <option
-                                        key={member.id}
-                                        value={member.id}
-                                      >
-                                        {member.nickname ||
-                                          member.full_name ||
-                                          "Member"}
-                                      </option>
-                                    ))}
-                                  </select>
-
-                                  <button
-                                    onClick={() => deleteItem(item)}
+                                {item.notes && (
+                                  <div
                                     style={{
-                                      border: "none",
-                                      background: "#F8EAE6",
-                                      color: "#A34E42",
-                                      borderRadius: "8px",
-                                      padding: "7px 9px",
-                                      cursor: "pointer",
+                                      color: "#9A9A83",
+                                      fontSize: "12px",
+                                      marginTop: "4px",
                                     }}
                                   >
-                                    Delete
-                                  </button>
-                                </div>
-                              )}
+                                    {item.notes}
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                          );
-                        })}
+
+                            <div
+                              style={{
+                                display: "flex",
+                                gap: "7px",
+                                alignItems: "center",
+                              }}
+                            >
+                              <button
+                                onClick={() => openEditForm(item)}
+                                style={{
+                                  border: "1px solid #DDE2D2",
+                                  background: "white",
+                                  color: "#536448",
+                                  borderRadius: "8px",
+                                  padding: "7px 10px",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Edit
+                              </button>
+
+                              <button
+                                onClick={() => deleteItem(item)}
+                                style={{
+                                  border: "none",
+                                  background: "#F8EAE6",
+                                  color: "#A34E42",
+                                  borderRadius: "8px",
+                                  padding: "7px 10px",
+                                  cursor: "pointer",
+                                }}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </section>
                 );
               })
             )}
+
+            <section
+              style={{
+                background: "white",
+                border: "1px solid #EAE8DC",
+                borderRadius: "15px",
+                padding: "20px",
+                marginTop: "30px",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div>
+                  <strong>Master Packing Checklist</strong>
+                  <p
+                    style={{
+                      color: "#85877B",
+                      fontSize: "13px",
+                      margin: "6px 0 0",
+                    }}
+                  >
+                    A shared reference for everyone. Copy items you need into your own list.
+                  </p>
+                </div>
+
+                <button
+                  style={buttonStyle}
+                  onClick={copyMasterChecklist}
+                  disabled={copying}
+                >
+                  {copying ? "Copying..." : "＋ Copy All to My List"}
+                </button>
+              </div>
+
+              <div style={{ marginTop: "18px" }}>
+                {CATEGORIES.map((category) => {
+                  const categoryItems = masterItems.filter(
+                    (item) => item.category === category
+                  );
+
+                  if (categoryItems.length === 0) return null;
+
+                  return (
+                    <div
+                      key={category}
+                      style={{
+                        borderTop: "1px solid #F0EFE8",
+                      }}
+                    >
+                      <button
+                        onClick={() => toggleMasterCategory(category)}
+                        style={{
+                          width: "100%",
+                          padding: "13px 0",
+                          border: "none",
+                          background: "white",
+                          color: "#536448",
+                          fontWeight: 600,
+                          textAlign: "left",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {category} ({categoryItems.length})
+                        <span style={{ float: "right" }}>
+                          {masterExpanded.includes(category) ? "−" : "+"}
+                        </span>
+                      </button>
+
+                      {masterExpanded.includes(category) && (
+                        <div style={{ padding: "0 0 12px 10px" }}>
+                          {categoryItems.map((item) => (
+                            <div
+                              key={item.id}
+                              style={{
+                                padding: "7px 0",
+                                fontSize: "13px",
+                                color: "#6F7568",
+                              }}
+                            >
+                              {item.item_name}
+                              {item.default_quantity > 1
+                                ? ` × ${item.default_quantity}`
+                                : ""}
+                              {item.notes && (
+                                <span style={{ color: "#A3A394" }}>
+                                  {" "}
+                                  · {item.notes}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p
+                style={{
+                  color: "#9A9A83",
+                  fontSize: "12px",
+                  marginBottom: 0,
+                }}
+              >
+                {masterItems.length} reference items · This shared checklist is read-only here.
+              </p>
+            </section>
           </>
         )}
       </div>
