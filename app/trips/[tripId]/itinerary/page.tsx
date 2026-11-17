@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { createClient } from "../../../../utils/supabase/client";
 
@@ -19,6 +19,59 @@ type ItineraryDay = {
   notes: string | null;
 };
 
+type ItineraryItem = {
+  id: string;
+  day_id: string;
+  activity_name: string;
+  category: string;
+  start_time: string | null;
+  duration_minutes: number | null;
+  location: string | null;
+  address: string | null;
+  google_maps_url: string | null;
+  budget_amount: number | null;
+  currency: string;
+  notes: string | null;
+  status: string;
+  sort_order: number;
+};
+
+type ActivityForm = {
+  activity_name: string;
+  category: string;
+  start_time: string;
+  duration_minutes: string;
+  location: string;
+  address: string;
+  google_maps_url: string;
+  budget_amount: string;
+  currency: string;
+  notes: string;
+};
+
+const emptyForm: ActivityForm = {
+  activity_name: "",
+  category: "activity",
+  start_time: "",
+  duration_minutes: "",
+  location: "",
+  address: "",
+  google_maps_url: "",
+  budget_amount: "",
+  currency: "JPY",
+  notes: "",
+};
+
+const categories = [
+  { value: "food", label: "🍜 Food" },
+  { value: "shopping", label: "🛍️ Shopping" },
+  { value: "sightseeing", label: "📸 Sightseeing" },
+  { value: "transport", label: "🚆 Transport" },
+  { value: "hotel", label: "🏨 Hotel" },
+  { value: "activity", label: "🎡 Activity" },
+  { value: "other", label: "📌 Other" },
+];
+
 export default function ItineraryPage() {
   const params = useParams<{ tripId: string }>();
   const tripId = params.tripId;
@@ -27,58 +80,225 @@ export default function ItineraryPage() {
 
   const [trip, setTrip] = useState<Trip | null>(null);
   const [days, setDays] = useState<ItineraryDay[]>([]);
+  const [items, setItems] = useState<ItineraryItem[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    async function loadItinerary() {
-      setLoading(true);
-      setError("");
+  const [formDayId, setFormDayId] = useState<string | null>(null);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [form, setForm] = useState<ActivityForm>(emptyForm);
 
-      const { data: tripData, error: tripError } = await supabase
-        .from("trips")
-        .select("name, destination")
-        .eq("id", tripId)
-        .single();
+  const loadItinerary = useCallback(async () => {
+    setLoading(true);
+    setError("");
 
-      if (tripError) {
-        setError(tripError.message);
-        setLoading(false);
-        return;
-      }
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser();
 
-      setTrip(tripData);
-
-      const { data: dayData, error: dayError } = await supabase
-        .from("itinerary_days")
-        .select("id, day_number, day_date, title, location, notes")
-        .eq("trip_id", tripId)
-        .order("day_number", { ascending: true });
-
-      if (dayError) {
-        setError(dayError.message);
-      } else {
-        setDays(dayData ?? []);
-      }
-
+    if (userError || !userData.user) {
+      setError("Please log in to view this itinerary.");
       setLoading(false);
+      return;
     }
 
+    const { data: profileData, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", userData.user.id)
+      .single();
+
+    if (profileError) {
+      setError(profileError.message);
+      setLoading(false);
+      return;
+    }
+
+    setIsAdmin(profileData.role === "admin");
+
+    const { data: tripData, error: tripError } = await supabase
+      .from("trips")
+      .select("name, destination")
+      .eq("id", tripId)
+      .single();
+
+    if (tripError) {
+      setError(tripError.message);
+      setLoading(false);
+      return;
+    }
+
+    setTrip(tripData);
+
+    const { data: dayData, error: dayError } = await supabase
+      .from("itinerary_days")
+      .select("id, day_number, day_date, title, location, notes")
+      .eq("trip_id", tripId)
+      .order("day_number", { ascending: true });
+
+    if (dayError) {
+      setError(dayError.message);
+      setLoading(false);
+      return;
+    }
+
+    const loadedDays = dayData ?? [];
+    setDays(loadedDays);
+
+    if (loadedDays.length === 0) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
+
+    const dayIds = loadedDays.map((day) => day.id);
+
+    const { data: itemData, error: itemError } = await supabase
+      .from("itinerary_items")
+      .select("*")
+      .in("day_id", dayIds)
+      .order("sort_order", { ascending: true });
+
+    if (itemError) {
+      setError(itemError.message);
+    } else {
+      setItems(itemData ?? []);
+    }
+
+    setLoading(false);
+  }, [tripId, supabase]);
+
+  useEffect(() => {
     if (tripId) {
       loadItinerary();
     }
-  }, [tripId, supabase]);
+  }, [tripId, loadItinerary]);
 
   function formatDate(date: string) {
-    return new Date(`${date}T00:00:00`).toLocaleDateString(
-      "en-GB",
-      {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }
+    return new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  }
+
+  function formatTime(time: string | null) {
+    if (!time) return "";
+    return time.slice(0, 5);
+  }
+
+  function openAddForm(dayId: string) {
+    setEditingItemId(null);
+    setForm(emptyForm);
+    setFormDayId(dayId);
+  }
+
+  function openEditForm(item: ItineraryItem) {
+    setEditingItemId(item.id);
+    setFormDayId(item.day_id);
+
+    setForm({
+      activity_name: item.activity_name,
+      category: item.category,
+      start_time: formatTime(item.start_time),
+      duration_minutes: item.duration_minutes?.toString() ?? "",
+      location: item.location ?? "",
+      address: item.address ?? "",
+      google_maps_url: item.google_maps_url ?? "",
+      budget_amount: item.budget_amount?.toString() ?? "",
+      currency: item.currency || "JPY",
+      notes: item.notes ?? "",
+    });
+  }
+
+  function closeForm() {
+    setFormDayId(null);
+    setEditingItemId(null);
+    setForm(emptyForm);
+  }
+
+  async function saveActivity() {
+    if (!form.activity_name.trim() || !formDayId) {
+      setError("Please enter an activity name.");
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+
+    const activityData = {
+      day_id: formDayId,
+      activity_name: form.activity_name.trim(),
+      category: form.category,
+      start_time: form.start_time || null,
+      duration_minutes: form.duration_minutes
+        ? Number(form.duration_minutes)
+        : null,
+      location: form.location.trim() || null,
+      address: form.address.trim() || null,
+      google_maps_url: form.google_maps_url.trim() || null,
+      budget_amount: form.budget_amount
+        ? Number(form.budget_amount)
+        : null,
+      currency: form.currency.trim() || "JPY",
+      notes: form.notes.trim() || null,
+    };
+
+    let saveError;
+
+    if (editingItemId) {
+      const result = await supabase
+        .from("itinerary_items")
+        .update(activityData)
+        .eq("id", editingItemId);
+
+      saveError = result.error;
+    } else {
+      const result = await supabase
+        .from("itinerary_items")
+        .insert({
+          ...activityData,
+          status: "planned",
+          sort_order: items.filter((item) => item.day_id === formDayId)
+            .length + 1,
+        });
+
+      saveError = result.error;
+    }
+
+    if (saveError) {
+      setError(saveError.message);
+      setSaving(false);
+      return;
+    }
+
+    closeForm();
+    await loadItinerary();
+    setSaving(false);
+  }
+
+  async function deleteActivity(item: ItineraryItem) {
+    const confirmed = window.confirm(
+      `Delete "${item.activity_name}"? This cannot be undone.`
     );
+
+    if (!confirmed) return;
+
+    setError("");
+
+    const { error: deleteError } = await supabase
+      .from("itinerary_items")
+      .delete()
+      .eq("id", item.id);
+
+    if (deleteError) {
+      setError(deleteError.message);
+      return;
+    }
+
+    await loadItinerary();
   }
 
   const pageStyle: React.CSSProperties = {
@@ -97,24 +317,44 @@ export default function ItineraryPage() {
     marginBottom: "15px",
   };
 
+  const buttonStyle: React.CSSProperties = {
+    border: "1px solid #DDE2D2",
+    borderRadius: "9px",
+    padding: "9px 13px",
+    background: "#FFFFFF",
+    color: "#536448",
+    fontWeight: 600,
+    cursor: "pointer",
+    fontSize: "13px",
+  };
+
+  const inputStyle: React.CSSProperties = {
+    width: "100%",
+    padding: "10px 12px",
+    border: "1px solid #DDE2D2",
+    borderRadius: "9px",
+    fontSize: "14px",
+    boxSizing: "border-box",
+    background: "#FFFFFF",
+    color: "#394333",
+  };
+
+  const labelStyle: React.CSSProperties = {
+    display: "block",
+    fontSize: "13px",
+    fontWeight: 600,
+    marginBottom: "6px",
+    color: "#536448",
+  };
+
   return (
     <main style={pageStyle}>
       <div style={{ maxWidth: "850px", margin: "0 auto" }}>
-
         <button
           onClick={() => {
             window.location.href = "/trips";
           }}
-          style={{
-            border: "1px solid #DDE2D2",
-            borderRadius: "10px",
-            padding: "9px 14px",
-            background: "#FFFFFF",
-            color: "#536448",
-            fontWeight: 600,
-            cursor: "pointer",
-            marginBottom: "25px",
-          }}
+          style={{ ...buttonStyle, marginBottom: "25px" }}
         >
           ← Back to My Trips
         </button>
@@ -138,7 +378,6 @@ export default function ItineraryPage() {
             <h2 style={{ fontSize: "21px", marginBottom: "5px" }}>
               {trip.name}
             </h2>
-
             <p style={{ color: "#85877B", marginTop: 0 }}>
               📍 {trip.destination || "Destination not set"}
             </p>
@@ -152,19 +391,22 @@ export default function ItineraryPage() {
           }}
         />
 
-        {loading ? (
-          <p>Loading your itinerary...</p>
-        ) : error ? (
+        {error && (
           <div
             style={{
               background: "#FCEBE7",
               color: "#A34E42",
               padding: "14px",
               borderRadius: "10px",
+              marginBottom: "18px",
             }}
           >
             {error}
           </div>
+        )}
+
+        {loading ? (
+          <p>Loading your itinerary...</p>
         ) : days.length === 0 ? (
           <div style={cardStyle}>
             No itinerary days have been added yet.
@@ -175,73 +417,451 @@ export default function ItineraryPage() {
               {days.length} days planned for this trip
             </p>
 
-            {days.map((day) => (
-              <section key={day.id} style={cardStyle}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "12px",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span
+            {days.map((day) => {
+              const dayItems = items.filter(
+                (item) => item.day_id === day.id
+              );
+
+              return (
+                <section key={day.id} style={cardStyle}>
+                  <div
                     style={{
-                      background: "#E9EDDF",
-                      color: "#71845E",
-                      borderRadius: "20px",
-                      padding: "6px 12px",
-                      fontSize: "12px",
-                      fontWeight: 700,
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "12px",
+                      flexWrap: "wrap",
                     }}
                   >
-                    DAY {day.day_number}
-                  </span>
+                    <span
+                      style={{
+                        background: "#E9EDDF",
+                        color: "#71845E",
+                        borderRadius: "20px",
+                        padding: "6px 12px",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                      }}
+                    >
+                      DAY {day.day_number}
+                    </span>
 
-                  <span style={{ color: "#85877B", fontSize: "13px" }}>
-                    {formatDate(day.day_date)}
-                  </span>
-                </div>
+                    <span style={{ color: "#85877B", fontSize: "13px" }}>
+                      {formatDate(day.day_date)}
+                    </span>
+                  </div>
 
-                <h2 style={{ fontSize: "21px", marginBottom: "6px" }}>
-                  {day.title || `Day ${day.day_number}`}
-                </h2>
+                  <h2 style={{ fontSize: "21px", marginBottom: "6px" }}>
+                    {day.title || `Day ${day.day_number}`}
+                  </h2>
 
-                {day.location && (
-                  <p style={{ color: "#71845E", fontSize: "14px" }}>
-                    📍 {day.location}
-                  </p>
-                )}
+                  {day.location && (
+                    <p style={{ color: "#71845E", fontSize: "14px" }}>
+                      📍 {day.location}
+                    </p>
+                  )}
 
-                <div
-                  style={{
-                    borderLeft: "2px solid #DDE4D2",
-                    padding: "12px 0 12px 17px",
-                    marginTop: "18px",
-                  }}
-                >
-                  <p style={{ color: "#9A9A83", fontSize: "13px" }}>
-                    No activities added yet.
-                  </p>
-                  <p
+                  {day.notes && (
+                    <p style={{ fontSize: "13px", color: "#85877B" }}>
+                      📝 {day.notes}
+                    </p>
+                  )}
+
+                  <div
                     style={{
-                      color: "#85877B",
-                      fontSize: "12px",
-                      marginBottom: 0,
+                      borderLeft: "2px solid #DDE4D2",
+                      padding: "8px 0 8px 17px",
+                      marginTop: "18px",
                     }}
                   >
-                    Your activities will appear here.
-                  </p>
-                </div>
+                    {dayItems.length === 0 ? (
+                      <p style={{ color: "#9A9A83", fontSize: "13px" }}>
+                        No activities added yet.
+                      </p>
+                    ) : (
+                      dayItems.map((item) => {
+                        const categoryLabel =
+                          categories.find(
+                            (category) => category.value === item.category
+                          )?.label ?? "📌 Other";
 
-                {day.notes && (
-                  <p style={{ fontSize: "13px", color: "#85877B" }}>
-                    📝 {day.notes}
-                  </p>
-                )}
-              </section>
-            ))}
+                        return (
+                          <div
+                            key={item.id}
+                            style={{
+                              borderBottom: "1px solid #F0EFE8",
+                              padding: "12px 0",
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                gap: "12px",
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <div style={{ flex: 1, minWidth: "180px" }}>
+                                <p
+                                  style={{
+                                    margin: "0 0 5px",
+                                    fontSize: "15px",
+                                    fontWeight: 700,
+                                  }}
+                                >
+                                  {item.start_time
+                                    ? `${formatTime(item.start_time)} · `
+                                    : ""}
+                                  {item.activity_name}
+                                </p>
+
+                                <p
+                                  style={{
+                                    color: "#8B907E",
+                                    fontSize: "12px",
+                                    margin: "0 0 8px",
+                                  }}
+                                >
+                                  {categoryLabel}
+                                  {item.duration_minutes
+                                    ? ` · ${item.duration_minutes} min`
+                                    : ""}
+                                  {item.budget_amount !== null
+                                    ? ` · ${item.currency} ${Number(
+                                        item.budget_amount
+                                      ).toLocaleString()}`
+                                    : ""}
+                                </p>
+
+                                {item.location && (
+                                  <p
+                                    style={{
+                                      fontSize: "13px",
+                                      color: "#71845E",
+                                      margin: "4px 0",
+                                    }}
+                                  >
+                                    📍 {item.location}
+                                  </p>
+                                )}
+
+                                {item.address && (
+                                  <p
+                                    style={{
+                                      fontSize: "12px",
+                                      color: "#85877B",
+                                      margin: "4px 0",
+                                    }}
+                                  >
+                                    {item.address}
+                                  </p>
+                                )}
+
+                                {item.google_maps_url && (
+                                  <a
+                                    href={item.google_maps_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{
+                                      color: "#71845E",
+                                      fontSize: "12px",
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    🗺️ Open in Google Maps ↗
+                                  </a>
+                                )}
+
+                                {item.notes && (
+                                  <p
+                                    style={{
+                                      fontSize: "12px",
+                                      color: "#85877B",
+                                      margin: "7px 0 0",
+                                    }}
+                                  >
+                                    📝 {item.notes}
+                                  </p>
+                                )}
+                              </div>
+
+                              {isAdmin && (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    gap: "7px",
+                                    alignItems: "flex-start",
+                                  }}
+                                >
+                                  <button
+                                    style={buttonStyle}
+                                    onClick={() => openEditForm(item)}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    style={{
+                                      ...buttonStyle,
+                                      color: "#A34E42",
+                                      borderColor: "#EAD5D0",
+                                    }}
+                                    onClick={() => deleteActivity(item)}
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {isAdmin && (
+                    <button
+                      onClick={() => openAddForm(day.id)}
+                      style={{
+                        ...buttonStyle,
+                        background: "#E9EDDF",
+                        border: "none",
+                        marginTop: "15px",
+                      }}
+                    >
+                      + Add Activity
+                    </button>
+                  )}
+
+                  {formDayId === day.id && isAdmin && (
+                    <div
+                      style={{
+                        marginTop: "18px",
+                        padding: "18px",
+                        background: "#F8F8F2",
+                        border: "1px solid #EAE8DC",
+                        borderRadius: "12px",
+                      }}
+                    >
+                      <h3 style={{ fontSize: "17px", marginTop: 0 }}>
+                        {editingItemId ? "Edit Activity" : "Add New Activity"}
+                      </h3>
+
+                      <div style={{ display: "grid", gap: "13px" }}>
+                        <div>
+                          <label style={labelStyle}>
+                            Activity Name *
+                          </label>
+                          <input
+                            style={inputStyle}
+                            value={form.activity_name}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                activity_name: e.target.value,
+                              })
+                            }
+                            placeholder="e.g. Osaka Castle"
+                          />
+                        </div>
+
+                        <div>
+                          <label style={labelStyle}>Category</label>
+                          <select
+                            style={inputStyle}
+                            value={form.category}
+                            onChange={(e) =>
+                              setForm({ ...form, category: e.target.value })
+                            }
+                          >
+                            {categories.map((category) => (
+                              <option
+                                key={category.value}
+                                value={category.value}
+                              >
+                                {category.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns:
+                              "repeat(auto-fit, minmax(150px, 1fr))",
+                            gap: "12px",
+                          }}
+                        >
+                          <div>
+                            <label style={labelStyle}>Start Time</label>
+                            <input
+                              type="time"
+                              style={inputStyle}
+                              value={form.start_time}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  start_time: e.target.value,
+                                })
+                              }
+                            />
+                          </div>
+
+                          <div>
+                            <label style={labelStyle}>
+                              Duration (minutes)
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              style={inputStyle}
+                              value={form.duration_minutes}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  duration_minutes: e.target.value,
+                                })
+                              }
+                              placeholder="e.g. 120"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label style={labelStyle}>Location</label>
+                          <input
+                            style={inputStyle}
+                            value={form.location}
+                            onChange={(e) =>
+                              setForm({ ...form, location: e.target.value })
+                            }
+                            placeholder="e.g. Osaka"
+                          />
+                        </div>
+
+                        <div>
+                          <label style={labelStyle}>Address</label>
+                          <input
+                            style={inputStyle}
+                            value={form.address}
+                            onChange={(e) =>
+                              setForm({ ...form, address: e.target.value })
+                            }
+                            placeholder="Full address"
+                          />
+                        </div>
+
+                        <div>
+                          <label style={labelStyle}>Google Maps URL</label>
+                          <input
+                            type="url"
+                            style={inputStyle}
+                            value={form.google_maps_url}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                google_maps_url: e.target.value,
+                              })
+                            }
+                            placeholder="Paste Google Maps link"
+                          />
+                        </div>
+
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns:
+                              "minmax(0, 2fr) minmax(100px, 1fr)",
+                            gap: "12px",
+                          }}
+                        >
+                          <div>
+                            <label style={labelStyle}>Budget Amount</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              style={inputStyle}
+                              value={form.budget_amount}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  budget_amount: e.target.value,
+                                })
+                              }
+                              placeholder="e.g. 1500"
+                            />
+                          </div>
+
+                          <div>
+                            <label style={labelStyle}>Currency</label>
+                            <input
+                              style={inputStyle}
+                              value={form.currency}
+                              onChange={(e) =>
+                                setForm({ ...form, currency: e.target.value })
+                              }
+                              placeholder="JPY"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label style={labelStyle}>Notes</label>
+                          <textarea
+                            style={{
+                              ...inputStyle,
+                              minHeight: "75px",
+                              resize: "vertical",
+                            }}
+                            value={form.notes}
+                            onChange={(e) =>
+                              setForm({ ...form, notes: e.target.value })
+                            }
+                            placeholder="Additional information..."
+                          />
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "9px",
+                          marginTop: "17px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <button
+                          onClick={saveActivity}
+                          disabled={saving}
+                          style={{
+                            ...buttonStyle,
+                            background: "#71845E",
+                            color: "#FFFFFF",
+                            border: "none",
+                            opacity: saving ? 0.6 : 1,
+                          }}
+                        >
+                          {saving
+                            ? "Saving..."
+                            : editingItemId
+                              ? "Save Changes"
+                              : "Add Activity"}
+                        </button>
+
+                        <button
+                          onClick={closeForm}
+                          disabled={saving}
+                          style={buttonStyle}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              );
+            })}
           </>
         )}
       </div>
