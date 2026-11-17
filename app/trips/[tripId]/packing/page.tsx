@@ -173,6 +173,7 @@ export default function TripPackingPage() {
   }
 
   function closeForm() {
+    if (saving) return;
     setShowForm(false);
     setEditingId(null);
     setForm(EMPTY_FORM);
@@ -240,7 +241,9 @@ export default function TripPackingPage() {
       setSuccess("Item added successfully.");
     }
 
-    closeForm();
+    setShowForm(false);
+    setEditingId(null);
+    setForm(EMPTY_FORM);
     setSaving(false);
     await loadPage();
   }
@@ -440,7 +443,7 @@ export default function TripPackingPage() {
           Your own packing list for this trip.
         </p>
 
-        {error && (
+        {error && !showForm && (
           <div
             style={{
               background: "#FCEBE7",
@@ -503,11 +506,9 @@ export default function TripPackingPage() {
                   </p>
                 </div>
 
-                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                  <button style={buttonStyle} onClick={openAddForm}>
-                    ＋ Add Item
-                  </button>
-                </div>
+                <button style={buttonStyle} onClick={openAddForm}>
+                  ＋ Add Item
+                </button>
               </div>
 
               <div
@@ -540,117 +541,6 @@ export default function TripPackingPage() {
                 {completion}% completed · Only you can manage this list.
               </p>
             </section>
-
-            {showForm && (
-              <section
-                style={{
-                  background: "white",
-                  border: "1px solid #EAE8DC",
-                  borderRadius: "15px",
-                  padding: "20px",
-                  marginBottom: "20px",
-                }}
-              >
-                <h2 style={{ fontSize: "18px", marginTop: 0 }}>
-                  {editingId ? "Edit Item" : "Add New Item"}
-                </h2>
-
-                <div style={{ display: "grid", gap: "13px" }}>
-                  <label>
-                    <span style={{ fontSize: "13px", fontWeight: 600 }}>
-                      Item Name
-                    </span>
-                    <input
-                      style={{ ...inputStyle, marginTop: "6px" }}
-                      value={form.item_name}
-                      onChange={(e) =>
-                        setForm({ ...form, item_name: e.target.value })
-                      }
-                      placeholder="e.g. Passport"
-                    />
-                  </label>
-
-                  <label>
-                    <span style={{ fontSize: "13px", fontWeight: 600 }}>
-                      Category
-                    </span>
-                    <select
-                      style={{ ...inputStyle, marginTop: "6px" }}
-                      value={form.category}
-                      onChange={(e) =>
-                        setForm({ ...form, category: e.target.value })
-                      }
-                    >
-                      {CATEGORIES.map((category) => (
-                        <option key={category} value={category}>
-                          {category}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label>
-                    <span style={{ fontSize: "13px", fontWeight: 600 }}>
-                      Quantity
-                    </span>
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      style={{ ...inputStyle, marginTop: "6px" }}
-                      value={form.quantity}
-                      onChange={(e) =>
-                        setForm({ ...form, quantity: e.target.value })
-                      }
-                    />
-                  </label>
-
-                  <label>
-                    <span style={{ fontSize: "13px", fontWeight: 600 }}>
-                      Notes (optional)
-                    </span>
-                    <textarea
-                      style={{
-                        ...inputStyle,
-                        marginTop: "6px",
-                        minHeight: "75px",
-                        resize: "vertical",
-                      }}
-                      value={form.notes}
-                      onChange={(e) =>
-                        setForm({ ...form, notes: e.target.value })
-                      }
-                      placeholder="Any reminders..."
-                    />
-                  </label>
-
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <button
-                      style={buttonStyle}
-                      onClick={saveItem}
-                      disabled={saving}
-                    >
-                      {saving ? "Saving..." : "Save Item"}
-                    </button>
-
-                    <button
-                      onClick={closeForm}
-                      style={{
-                        border: "1px solid #DDE2D2",
-                        borderRadius: "10px",
-                        padding: "11px 16px",
-                        background: "white",
-                        color: "#536448",
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              </section>
-            )}
 
             {items.length === 0 ? (
               <div
@@ -936,6 +826,214 @@ export default function TripPackingPage() {
           </>
         )}
       </div>
+
+      {showForm && (
+        <div
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeForm();
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(35, 42, 32, 0.48)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "18px",
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="packing-modal-title"
+            style={{
+              width: "100%",
+              maxWidth: "480px",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              background: "#FFFFFF",
+              border: "1px solid #EAE8DC",
+              borderRadius: "18px",
+              padding: "24px",
+              boxShadow: "0 20px 60px rgba(0,0,0,0.18)",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "12px",
+                marginBottom: "20px",
+              }}
+            >
+              <div>
+                <p
+                  style={{
+                    color: "#9A9A83",
+                    fontSize: "11px",
+                    letterSpacing: "1.5px",
+                    margin: "0 0 5px",
+                  }}
+                >
+                  PERSONAL PACKING LIST
+                </p>
+                <h2
+                  id="packing-modal-title"
+                  style={{ fontSize: "21px", margin: 0, color: "#394333" }}
+                >
+                  {editingId ? "Edit Item" : "Add New Item"}
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeForm}
+                disabled={saving}
+                aria-label="Close"
+                style={{
+                  width: "34px",
+                  height: "34px",
+                  border: "1px solid #E5E3D8",
+                  borderRadius: "50%",
+                  background: "#FDFCF8",
+                  color: "#536448",
+                  fontSize: "20px",
+                  cursor: "pointer",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            {error && (
+              <div
+                style={{
+                  background: "#FCEBE7",
+                  color: "#A34E42",
+                  padding: "11px 13px",
+                  borderRadius: "9px",
+                  fontSize: "13px",
+                  marginBottom: "15px",
+                }}
+              >
+                {error}
+              </div>
+            )}
+
+            <div style={{ display: "grid", gap: "15px" }}>
+              <label>
+                <span style={{ fontSize: "13px", fontWeight: 600 }}>
+                  Item Name
+                </span>
+                <input
+                  autoFocus
+                  style={{ ...inputStyle, marginTop: "6px" }}
+                  value={form.item_name}
+                  onChange={(e) =>
+                    setForm({ ...form, item_name: e.target.value })
+                  }
+                  placeholder="e.g. Passport"
+                />
+              </label>
+
+              <label>
+                <span style={{ fontSize: "13px", fontWeight: 600 }}>
+                  Category
+                </span>
+                <select
+                  style={{ ...inputStyle, marginTop: "6px" }}
+                  value={form.category}
+                  onChange={(e) =>
+                    setForm({ ...form, category: e.target.value })
+                  }
+                >
+                  {CATEGORIES.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                <span style={{ fontSize: "13px", fontWeight: 600 }}>
+                  Quantity
+                </span>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  style={{ ...inputStyle, marginTop: "6px" }}
+                  value={form.quantity}
+                  onChange={(e) =>
+                    setForm({ ...form, quantity: e.target.value })
+                  }
+                />
+              </label>
+
+              <label>
+                <span style={{ fontSize: "13px", fontWeight: 600 }}>
+                  Notes (optional)
+                </span>
+                <textarea
+                  style={{
+                    ...inputStyle,
+                    marginTop: "6px",
+                    minHeight: "85px",
+                    resize: "vertical",
+                  }}
+                  value={form.notes}
+                  onChange={(e) =>
+                    setForm({ ...form, notes: e.target.value })
+                  }
+                  placeholder="Any reminders..."
+                />
+              </label>
+
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "9px",
+                  marginTop: "5px",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  disabled={saving}
+                  style={{
+                    border: "1px solid #DDE2D2",
+                    borderRadius: "10px",
+                    padding: "11px 16px",
+                    background: "white",
+                    color: "#536448",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  style={{
+                    ...buttonStyle,
+                    opacity: saving ? 0.7 : 1,
+                  }}
+                  onClick={saveItem}
+                  disabled={saving}
+                >
+                  {saving ? "Saving..." : "Save Item"}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
