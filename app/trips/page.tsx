@@ -62,21 +62,27 @@ export default function TripsPage() {
       return;
     }
 
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("role")
       .eq("id", user.id)
       .single();
 
+    if (profileError) {
+      setError(profileError.message);
+      setLoading(false);
+      return;
+    }
+
     setRole(profile?.role ?? "");
 
-    const { data, error } = await supabase
+    const { data, error: tripsError } = await supabase
       .from("trips")
       .select("*")
       .order("start_date", { ascending: true });
 
-    if (error) {
-      setError(error.message);
+    if (tripsError) {
+      setError(tripsError.message);
     } else {
       setTrips((data ?? []) as Trip[]);
     }
@@ -97,6 +103,7 @@ export default function TripsPage() {
 
   function openEditForm(trip: Trip) {
     setEditingId(trip.id);
+
     setForm({
       name: trip.name,
       destination: trip.destination ?? "",
@@ -107,6 +114,7 @@ export default function TripsPage() {
       notes: trip.notes ?? "",
       status: trip.status ?? "upcoming",
     });
+
     setError("");
     setShowForm(true);
   }
@@ -186,6 +194,7 @@ export default function TripsPage() {
     setEditingId(null);
     setForm(emptyForm);
     setSaving(false);
+
     await loadTrips();
   }
 
@@ -225,7 +234,7 @@ export default function TripsPage() {
   const pageStyle: React.CSSProperties = {
     minHeight: "100vh",
     background: "#F8F6EE",
-    padding: "36px",
+    padding: "36px 20px",
     color: "#394333",
     fontFamily: "Arial, sans-serif",
   };
@@ -455,26 +464,52 @@ export default function TripsPage() {
                       {trip.notes}
                     </p>
                   )}
-                  {/* Trip Packing List Button */}
-                  <button
-                    onClick={() => {
-                      window.location.href = `/trips/${trip.id}/packing`;
-                    }}
+
+                  {/* Trip Module Buttons */}
+                  <div
                     style={{
-                      ...buttonStyle,
-                      width: "100%",
+                      display: "flex",
+                      gap: "9px",
                       marginTop: "17px",
-                      background: "#71845E",
                     }}
                   >
-                    🎒 Packing List
-                  </button>
+                    <button
+                      onClick={() => {
+                        window.location.href = `/trips/${trip.id}/itinerary`;
+                      }}
+                      style={{
+                        ...buttonStyle,
+                        flex: 1,
+                        background: "#E9EDDF",
+                        color: "#536448",
+                        padding: "11px 8px",
+                      }}
+                    >
+                      🗓️ Itinerary
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        window.location.href = `/trips/${trip.id}/packing`;
+                      }}
+                      style={{
+                        ...buttonStyle,
+                        flex: 1,
+                        background: "#71845E",
+                        padding: "11px 8px",
+                      }}
+                    >
+                      🎒 Packing List
+                    </button>
+                  </div>
+
+                  {/* Admin Actions */}
                   {isAdmin && (
                     <div
                       style={{
                         display: "flex",
                         gap: "9px",
-                        marginTop: "17px",
+                        marginTop: "12px",
                       }}
                     >
                       <button
