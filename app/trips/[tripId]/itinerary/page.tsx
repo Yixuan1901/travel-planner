@@ -75,7 +75,6 @@ const categories = [
 export default function ItineraryPage() {
   const params = useParams<{ tripId: string }>();
   const tripId = params.tripId;
-
   const supabase = useMemo(() => createClient(), []);
 
   const [trip, setTrip] = useState<Trip | null>(null);
@@ -189,6 +188,47 @@ export default function ItineraryPage() {
     return time.slice(0, 5);
   }
 
+  // Calculate the ending time using start time + duration.
+  function getEndTime(
+    startTime: string | null,
+    durationMinutes: number | null
+  ) {
+    if (!startTime || !durationMinutes || durationMinutes <= 0) {
+      return null;
+    }
+
+    const [hours, minutes] = startTime.slice(0, 5).split(":").map(Number);
+    const totalMinutes = hours * 60 + minutes + durationMinutes;
+    const nextDay = totalMinutes >= 1440;
+    const endMinutes = totalMinutes % 1440;
+
+    const endHours = Math.floor(endMinutes / 60);
+    const endMins = endMinutes % 60;
+
+    const formatted =
+      `${String(endHours).padStart(2, "0")}:` +
+      `${String(endMins).padStart(2, "0")}`;
+
+    return {
+      time: formatted,
+      nextDay,
+    };
+  }
+
+  // Sort timed activities first, from earliest to latest.
+  function sortActivities(dayItems: ItineraryItem[]) {
+    return [...dayItems].sort((a, b) => {
+      if (!a.start_time && !b.start_time) {
+        return a.sort_order - b.sort_order;
+      }
+
+      if (!a.start_time) return 1;
+      if (!b.start_time) return -1;
+
+      return a.start_time.localeCompare(b.start_time);
+    });
+  }
+
   function openAddForm(dayId: string) {
     setEditingItemId(null);
     setForm(emptyForm);
@@ -222,6 +262,24 @@ export default function ItineraryPage() {
   async function saveActivity() {
     if (!form.activity_name.trim() || !formDayId) {
       setError("Please enter an activity name.");
+      return;
+    }
+
+    if (
+      form.duration_minutes &&
+      (!Number.isInteger(Number(form.duration_minutes)) ||
+        Number(form.duration_minutes) <= 0)
+    ) {
+      setError("Duration must be a positive whole number of minutes.");
+      return;
+    }
+
+    if (
+      form.budget_amount &&
+      (!Number.isFinite(Number(form.budget_amount)) ||
+        Number(form.budget_amount) < 0)
+    ) {
+      setError("Please enter a valid budget amount.");
       return;
     }
 
@@ -261,8 +319,8 @@ export default function ItineraryPage() {
         .insert({
           ...activityData,
           status: "planned",
-          sort_order: items.filter((item) => item.day_id === formDayId)
-            .length + 1,
+          sort_order:
+            items.filter((item) => item.day_id === formDayId).length + 1,
         });
 
       saveError = result.error;
@@ -418,8 +476,8 @@ export default function ItineraryPage() {
             </p>
 
             {days.map((day) => {
-              const dayItems = items.filter(
-                (item) => item.day_id === day.id
+              const dayItems = sortActivities(
+                items.filter((item) => item.day_id === day.id)
               );
 
               return (
@@ -479,18 +537,24 @@ export default function ItineraryPage() {
                         No activities added yet.
                       </p>
                     ) : (
-                      dayItems.map((item) => {
+                      dayItems.map((item, index) => {
                         const categoryLabel =
                           categories.find(
                             (category) => category.value === item.category
                           )?.label ?? "📌 Other";
 
+                        const endTime = getEndTime(
+                          item.start_time,
+                          item.duration_minutes
+                        );
+
                         return (
                           <div
                             key={item.id}
                             style={{
+                              position: "relative",
                               borderBottom: "1px solid #F0EFE8",
-                              padding: "12px 0",
+                              padding: "15px 0",
                             }}
                           >
                             <div
@@ -502,17 +566,50 @@ export default function ItineraryPage() {
                               }}
                             >
                               <div style={{ flex: 1, minWidth: "180px" }}>
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "8px",
+                                    flexWrap: "wrap",
+                                    marginBottom: "7px",
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      background: "#F1F2E9",
+                                      color: "#71845E",
+                                      padding: "5px 9px",
+                                      borderRadius: "7px",
+                                      fontSize: "12px",
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    {item.start_time
+                                      ? endTime
+                                        ? `${formatTime(item.start_time)} – ${endTime.time}${endTime.nextDay ? " (+1 day)" : ""}`
+                                        : formatTime(item.start_time)
+                                      : "Time not set"}
+                                  </span>
+
+                                  <span
+                                    style={{
+                                      fontSize: "11px",
+                                      color: "#A0A08E",
+                                    }}
+                                  >
+                                    {categoryLabel}
+                                  </span>
+                                </div>
+
                                 <p
                                   style={{
-                                    margin: "0 0 5px",
-                                    fontSize: "15px",
+                                    margin: "0 0 6px",
+                                    fontSize: "16px",
                                     fontWeight: 700,
                                   }}
                                 >
-                                  {item.start_time
-                                    ? `${formatTime(item.start_time)} · `
-                                    : ""}
-                                  {item.activity_name}
+                                  {index + 1}. {item.activity_name}
                                 </p>
 
                                 <p
@@ -522,9 +619,8 @@ export default function ItineraryPage() {
                                     margin: "0 0 8px",
                                   }}
                                 >
-                                  {categoryLabel}
                                   {item.duration_minutes
-                                    ? ` · ${item.duration_minutes} min`
+                                    ? `⏱ ${item.duration_minutes} min`
                                     : ""}
                                   {item.budget_amount !== null
                                     ? ` · ${item.currency} ${Number(
@@ -648,9 +744,7 @@ export default function ItineraryPage() {
 
                       <div style={{ display: "grid", gap: "13px" }}>
                         <div>
-                          <label style={labelStyle}>
-                            Activity Name *
-                          </label>
+                          <label style={labelStyle}>Activity Name *</label>
                           <input
                             style={inputStyle}
                             value={form.activity_name}
@@ -714,6 +808,7 @@ export default function ItineraryPage() {
                             <input
                               type="number"
                               min="1"
+                              step="1"
                               style={inputStyle}
                               value={form.duration_minutes}
                               onChange={(e) =>
