@@ -253,6 +253,26 @@ export default function ItineraryPage() {
     });
   }
 
+  // Calculate the daily budget separately for each currency.
+  function getDailyBudget(dayItems: ItineraryItem[]) {
+    const totals: Record<string, number> = {};
+
+    dayItems.forEach((item) => {
+      if (item.budget_amount === null || item.budget_amount === undefined) {
+        return;
+      }
+
+      const currency = (item.currency || "JPY").trim().toUpperCase();
+      const amount = Number(item.budget_amount);
+
+      if (!Number.isFinite(amount)) return;
+
+      totals[currency] = (totals[currency] || 0) + amount;
+    });
+
+    return Object.entries(totals).sort(([a], [b]) => a.localeCompare(b));
+  }
+
   function openAddForm(dayId: string) {
     const selectedDay = days.find((day) => day.id === dayId);
 
@@ -349,7 +369,7 @@ export default function ItineraryPage() {
       budget_amount: form.budget_amount
         ? Number(form.budget_amount)
         : null,
-      currency: form.currency.trim() || "JPY",
+      currency: form.currency.trim().toUpperCase() || "JPY",
       notes: form.notes.trim() || null,
     };
 
@@ -529,6 +549,8 @@ export default function ItineraryPage() {
                 items.filter((item) => item.day_id === day.id)
               );
 
+              const dailyBudget = getDailyBudget(dayItems);
+
               return (
                 <section key={day.id} style={cardStyle}>
                   <div
@@ -572,6 +594,56 @@ export default function ItineraryPage() {
                     <p style={{ fontSize: "13px", color: "#85877B" }}>
                       📝 {day.notes}
                     </p>
+                  )}
+
+                  {dailyBudget.length > 0 && (
+                    <div
+                      style={{
+                        marginTop: "15px",
+                        padding: "14px 16px",
+                        background: "#F1F3E9",
+                        border: "1px solid #E4E9D9",
+                        borderRadius: "11px",
+                      }}
+                    >
+                      <p
+                        style={{
+                          margin: "0 0 10px",
+                          fontSize: "11px",
+                          color: "#71845E",
+                          fontWeight: 700,
+                          letterSpacing: "1px",
+                        }}
+                      >
+                        DAILY BUDGET
+                      </p>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          gap: "18px 28px",
+                        }}
+                      >
+                        {dailyBudget.map(([currency, amount]) => (
+                          <div key={currency}>
+                            <div
+                              style={{
+                                fontSize: "19px",
+                                fontWeight: 700,
+                                color: "#536448",
+                              }}
+                            >
+                              {currency}{" "}
+                              {amount.toLocaleString(undefined, {
+                                minimumFractionDigits: 0,
+                                maximumFractionDigits: 2,
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
 
                   <div
