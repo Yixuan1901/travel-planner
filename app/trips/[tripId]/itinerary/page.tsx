@@ -26,6 +26,11 @@ type ItineraryItem = {
   category: string;
   start_time: string | null;
   duration_minutes: number | null;
+  start_timezone: string;
+  is_flight: boolean;
+  arrival_date: string | null;
+  arrival_time: string | null;
+  arrival_timezone: string | null;
   location: string | null;
   address: string | null;
   google_maps_url: string | null;
@@ -41,6 +46,11 @@ type ActivityForm = {
   category: string;
   start_time: string;
   duration_minutes: string;
+  start_timezone: string;
+  is_flight: boolean;
+  arrival_date: string;
+  arrival_time: string;
+  arrival_timezone: string;
   location: string;
   address: string;
   google_maps_url: string;
@@ -54,6 +64,11 @@ const emptyForm: ActivityForm = {
   category: "activity",
   start_time: "",
   duration_minutes: "",
+  start_timezone: "Asia/Tokyo",
+  is_flight: false,
+  arrival_date: "",
+  arrival_time: "",
+  arrival_timezone: "Asia/Tokyo",
   location: "",
   address: "",
   google_maps_url: "",
@@ -61,6 +76,22 @@ const emptyForm: ActivityForm = {
   currency: "JPY",
   notes: "",
 };
+
+const timezones = [
+  { value: "Asia/Kuala_Lumpur", label: "Malaysia (MYT, UTC+8)" },
+  { value: "Asia/Singapore", label: "Singapore (SGT, UTC+8)" },
+  { value: "Asia/Shanghai", label: "China / Shanghai (CST, UTC+8)" },
+  { value: "Asia/Tokyo", label: "Japan (JST, UTC+9)" },
+  { value: "Asia/Seoul", label: "South Korea (KST, UTC+9)" },
+  { value: "Asia/Bangkok", label: "Thailand (ICT, UTC+7)" },
+  { value: "Asia/Taipei", label: "Taiwan (UTC+8)" },
+  { value: "Asia/Hong_Kong", label: "Hong Kong (UTC+8)" },
+  { value: "Europe/London", label: "London" },
+  { value: "Europe/Paris", label: "Paris" },
+  { value: "America/New_York", label: "New York" },
+  { value: "America/Los_Angeles", label: "Los Angeles" },
+  { value: "Australia/Sydney", label: "Sydney" },
+];
 
 const categories = [
   { value: "food", label: "🍜 Food" },
@@ -151,12 +182,13 @@ export default function ItineraryPage() {
       return;
     }
 
-    const dayIds = loadedDays.map((day) => day.id);
-
     const { data: itemData, error: itemError } = await supabase
       .from("itinerary_items")
       .select("*")
-      .in("day_id", dayIds)
+      .in(
+        "day_id",
+        loadedDays.map((day) => day.id)
+      )
       .order("sort_order", { ascending: true });
 
     if (itemError) {
@@ -169,9 +201,7 @@ export default function ItineraryPage() {
   }, [tripId, supabase]);
 
   useEffect(() => {
-    if (tripId) {
-      loadItinerary();
-    }
+    if (tripId) loadItinerary();
   }, [tripId, loadItinerary]);
 
   function formatDate(date: string) {
@@ -184,11 +214,13 @@ export default function ItineraryPage() {
   }
 
   function formatTime(time: string | null) {
-    if (!time) return "";
-    return time.slice(0, 5);
+    return time ? time.slice(0, 5) : "";
   }
 
-  // Calculate the ending time using start time + duration.
+  function getTimezoneLabel(value: string | null) {
+    return timezones.find((zone) => zone.value === value)?.label ?? value ?? "";
+  }
+
   function getEndTime(
     startTime: string | null,
     durationMinutes: number | null
@@ -202,36 +234,33 @@ export default function ItineraryPage() {
     const nextDay = totalMinutes >= 1440;
     const endMinutes = totalMinutes % 1440;
 
-    const endHours = Math.floor(endMinutes / 60);
-    const endMins = endMinutes % 60;
-
-    const formatted =
-      `${String(endHours).padStart(2, "0")}:` +
-      `${String(endMins).padStart(2, "0")}`;
-
     return {
-      time: formatted,
+      time:
+        `${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:` +
+        `${String(endMinutes % 60).padStart(2, "0")}`,
       nextDay,
     };
   }
 
-  // Sort timed activities first, from earliest to latest.
   function sortActivities(dayItems: ItineraryItem[]) {
     return [...dayItems].sort((a, b) => {
       if (!a.start_time && !b.start_time) {
         return a.sort_order - b.sort_order;
       }
-
       if (!a.start_time) return 1;
       if (!b.start_time) return -1;
-
       return a.start_time.localeCompare(b.start_time);
     });
   }
 
   function openAddForm(dayId: string) {
+    const selectedDay = days.find((day) => day.id === dayId);
+
     setEditingItemId(null);
-    setForm(emptyForm);
+    setForm({
+      ...emptyForm,
+      arrival_date: selectedDay?.day_date ?? "",
+    });
     setFormDayId(dayId);
   }
 
@@ -244,6 +273,11 @@ export default function ItineraryPage() {
       category: item.category,
       start_time: formatTime(item.start_time),
       duration_minutes: item.duration_minutes?.toString() ?? "",
+      start_timezone: item.start_timezone || "Asia/Tokyo",
+      is_flight: item.is_flight ?? false,
+      arrival_date: item.arrival_date ?? "",
+      arrival_time: formatTime(item.arrival_time),
+      arrival_timezone: item.arrival_timezone || "Asia/Tokyo",
       location: item.location ?? "",
       address: item.address ?? "",
       google_maps_url: item.google_maps_url ?? "",
@@ -283,17 +317,32 @@ export default function ItineraryPage() {
       return;
     }
 
+    if (
+      form.is_flight &&
+      (!form.start_time || !form.arrival_date || !form.arrival_time)
+    ) {
+      setError("Please enter the flight departure and arrival date/time.");
+      return;
+    }
+
     setSaving(true);
     setError("");
 
     const activityData = {
       day_id: formDayId,
       activity_name: form.activity_name.trim(),
-      category: form.category,
+      category: form.is_flight ? "transport" : form.category,
       start_time: form.start_time || null,
-      duration_minutes: form.duration_minutes
-        ? Number(form.duration_minutes)
-        : null,
+      duration_minutes: form.is_flight
+        ? null
+        : form.duration_minutes
+          ? Number(form.duration_minutes)
+          : null,
+      start_timezone: form.start_timezone,
+      is_flight: form.is_flight,
+      arrival_date: form.is_flight ? form.arrival_date : null,
+      arrival_time: form.is_flight ? form.arrival_time : null,
+      arrival_timezone: form.is_flight ? form.arrival_timezone : null,
       location: form.location.trim() || null,
       address: form.address.trim() || null,
       google_maps_url: form.google_maps_url.trim() || null,
@@ -577,19 +626,25 @@ export default function ItineraryPage() {
                                 >
                                   <span
                                     style={{
-                                      background: "#F1F2E9",
-                                      color: "#71845E",
+                                      background: item.is_flight
+                                        ? "#FFF0D9"
+                                        : "#F1F2E9",
+                                      color: item.is_flight
+                                        ? "#A36B28"
+                                        : "#71845E",
                                       padding: "5px 9px",
                                       borderRadius: "7px",
                                       fontSize: "12px",
                                       fontWeight: 700,
                                     }}
                                   >
-                                    {item.start_time
-                                      ? endTime
-                                        ? `${formatTime(item.start_time)} – ${endTime.time}${endTime.nextDay ? " (+1 day)" : ""}`
-                                        : formatTime(item.start_time)
-                                      : "Time not set"}
+                                    {item.is_flight
+                                      ? `✈ ${formatTime(item.start_time)} → ${formatTime(item.arrival_time)}`
+                                      : item.start_time
+                                        ? endTime
+                                          ? `${formatTime(item.start_time)} – ${endTime.time}${endTime.nextDay ? " (+1 day)" : ""}`
+                                          : formatTime(item.start_time)
+                                        : "Time not set"}
                                   </span>
 
                                   <span
@@ -598,9 +653,50 @@ export default function ItineraryPage() {
                                       color: "#A0A08E",
                                     }}
                                   >
-                                    {categoryLabel}
+                                    {item.is_flight ? "✈ Flight" : categoryLabel}
                                   </span>
                                 </div>
+
+                                {item.is_flight && (
+                                  <div
+                                    style={{
+                                      fontSize: "12px",
+                                      color: "#85877B",
+                                      marginBottom: "8px",
+                                      lineHeight: 1.7,
+                                    }}
+                                  >
+                                    <div>
+                                      Departure: {formatDate(day.day_date)} ·{" "}
+                                      {formatTime(item.start_time)}
+                                    </div>
+                                    <div>
+                                      {getTimezoneLabel(item.start_timezone)}
+                                    </div>
+                                    <div style={{ marginTop: "5px" }}>
+                                      Arrival:{" "}
+                                      {item.arrival_date
+                                        ? formatDate(item.arrival_date)
+                                        : "Date not set"}{" "}
+                                      · {formatTime(item.arrival_time)}
+                                    </div>
+                                    <div>
+                                      {getTimezoneLabel(item.arrival_timezone)}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {!item.is_flight && (
+                                  <p
+                                    style={{
+                                      fontSize: "11px",
+                                      color: "#A0A08E",
+                                      margin: "0 0 7px",
+                                    }}
+                                  >
+                                    🌐 {getTimezoneLabel(item.start_timezone)}
+                                  </p>
+                                )}
 
                                 <p
                                   style={{
@@ -754,7 +850,7 @@ export default function ItineraryPage() {
                                 activity_name: e.target.value,
                               })
                             }
-                            placeholder="e.g. Osaka Castle"
+                            placeholder="e.g. Shanghai to Osaka Flight"
                           />
                         </div>
 
@@ -763,6 +859,7 @@ export default function ItineraryPage() {
                           <select
                             style={inputStyle}
                             value={form.category}
+                            disabled={form.is_flight}
                             onChange={(e) =>
                               setForm({ ...form, category: e.target.value })
                             }
@@ -778,6 +875,35 @@ export default function ItineraryPage() {
                           </select>
                         </div>
 
+                        <label
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "9px",
+                            fontSize: "14px",
+                            fontWeight: 600,
+                            color: "#536448",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={form.is_flight}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                is_flight: e.target.checked,
+                                category: e.target.checked
+                                  ? "transport"
+                                  : "activity",
+                                duration_minutes: e.target.checked
+                                  ? ""
+                                  : form.duration_minutes,
+                              })
+                            }
+                          />
+                          This is an international flight
+                        </label>
+
                         <div
                           style={{
                             display: "grid",
@@ -787,7 +913,11 @@ export default function ItineraryPage() {
                           }}
                         >
                           <div>
-                            <label style={labelStyle}>Start Time</label>
+                            <label style={labelStyle}>
+                              {form.is_flight
+                                ? "Departure Time"
+                                : "Start Time"}
+                            </label>
                             <input
                               type="time"
                               style={inputStyle}
@@ -801,26 +931,121 @@ export default function ItineraryPage() {
                             />
                           </div>
 
-                          <div>
-                            <label style={labelStyle}>
-                              Duration (minutes)
-                            </label>
-                            <input
-                              type="number"
-                              min="1"
-                              step="1"
-                              style={inputStyle}
-                              value={form.duration_minutes}
-                              onChange={(e) =>
-                                setForm({
-                                  ...form,
-                                  duration_minutes: e.target.value,
-                                })
-                              }
-                              placeholder="e.g. 120"
-                            />
-                          </div>
+                          {!form.is_flight && (
+                            <div>
+                              <label style={labelStyle}>
+                                Duration (minutes)
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                style={inputStyle}
+                                value={form.duration_minutes}
+                                onChange={(e) =>
+                                  setForm({
+                                    ...form,
+                                    duration_minutes: e.target.value,
+                                  })
+                                }
+                                placeholder="e.g. 120"
+                              />
+                            </div>
+                          )}
                         </div>
+
+                        <div>
+                          <label style={labelStyle}>
+                            {form.is_flight
+                              ? "Departure Timezone"
+                              : "Activity Timezone"}
+                          </label>
+                          <select
+                            style={inputStyle}
+                            value={form.start_timezone}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                start_timezone: e.target.value,
+                              })
+                            }
+                          >
+                            {timezones.map((zone) => (
+                              <option key={zone.value} value={zone.value}>
+                                {zone.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {form.is_flight && (
+                          <div
+                            style={{
+                              padding: "15px",
+                              background: "#FFF9EF",
+                              border: "1px solid #F0E4CF",
+                              borderRadius: "10px",
+                              display: "grid",
+                              gap: "13px",
+                            }}
+                          >
+                            <strong style={{ fontSize: "14px" }}>
+                              ✈ Arrival Details
+                            </strong>
+
+                            <div>
+                              <label style={labelStyle}>Arrival Date</label>
+                              <input
+                                type="date"
+                                style={inputStyle}
+                                value={form.arrival_date}
+                                onChange={(e) =>
+                                  setForm({
+                                    ...form,
+                                    arrival_date: e.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+
+                            <div>
+                              <label style={labelStyle}>Arrival Time</label>
+                              <input
+                                type="time"
+                                style={inputStyle}
+                                value={form.arrival_time}
+                                onChange={(e) =>
+                                  setForm({
+                                    ...form,
+                                    arrival_time: e.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+
+                            <div>
+                              <label style={labelStyle}>
+                                Arrival Timezone
+                              </label>
+                              <select
+                                style={inputStyle}
+                                value={form.arrival_timezone}
+                                onChange={(e) =>
+                                  setForm({
+                                    ...form,
+                                    arrival_timezone: e.target.value,
+                                  })
+                                }
+                              >
+                                {timezones.map((zone) => (
+                                  <option key={zone.value} value={zone.value}>
+                                    {zone.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        )}
 
                         <div>
                           <label style={labelStyle}>Location</label>
@@ -830,7 +1055,7 @@ export default function ItineraryPage() {
                             onChange={(e) =>
                               setForm({ ...form, location: e.target.value })
                             }
-                            placeholder="e.g. Osaka"
+                            placeholder="e.g. Shanghai → Osaka"
                           />
                         </div>
 
