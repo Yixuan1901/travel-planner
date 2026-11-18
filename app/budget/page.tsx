@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -15,6 +14,7 @@ type Trip = {
 type TripBudget = {
   id: string;
   trip_id: string;
+  user_id: string;
   total_budget: number;
   currency: string;
   notes: string | null;
@@ -23,6 +23,7 @@ type TripBudget = {
 type Expense = {
   id: string;
   trip_id: string;
+  user_id: string;
   expense_name: string;
   category: string;
   amount: number;
@@ -75,7 +76,7 @@ export default function BudgetPage() {
   const [selectedTripId, setSelectedTripId] = useState("");
   const [budget, setBudget] = useState<TripBudget | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -107,20 +108,8 @@ export default function BudgetPage() {
       return;
     }
 
-    const { data: profile, error: profileError } = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", userData.user.id)
-      .single();
-
-    if (profileError) {
-      setError(profileError.message);
-      setLoading(false);
-      return;
-    }
-
-    const admin = profile.role === "admin";
-    setIsAdmin(admin);
+    const userId = userData.user.id;
+    setCurrentUserId(userId);
 
     const { data: tripData, error: tripError } = await supabase
       .from("trips")
@@ -155,7 +144,7 @@ export default function BudgetPage() {
   }, [supabase]);
 
   const loadBudgetData = useCallback(async () => {
-    if (!selectedTripId) return;
+    if (!selectedTripId || !currentUserId) return;
 
     setLoading(true);
     setError("");
@@ -166,12 +155,14 @@ export default function BudgetPage() {
         .from("trip_budgets")
         .select("*")
         .eq("trip_id", selectedTripId)
+        .eq("user_id", currentUserId)
         .maybeSingle(),
 
       supabase
         .from("trip_expenses")
         .select("*")
         .eq("trip_id", selectedTripId)
+        .eq("user_id", currentUserId)
         .order("expense_date", { ascending: false })
         .order("created_at", { ascending: false }),
     ]);
@@ -203,17 +194,17 @@ export default function BudgetPage() {
     }
 
     setLoading(false);
-  }, [selectedTripId, supabase]);
+  }, [selectedTripId, currentUserId, supabase]);
 
   useEffect(() => {
     loadTrips();
   }, [loadTrips]);
 
   useEffect(() => {
-    if (selectedTripId) {
+    if (selectedTripId && currentUserId) {
       loadBudgetData();
     }
-  }, [selectedTripId, loadBudgetData]);
+  }, [selectedTripId, currentUserId, loadBudgetData]);
 
   function formatMoney(amount: number, currency: string) {
     return `${currency} ${Number(amount).toLocaleString(undefined, {
@@ -238,7 +229,7 @@ export default function BudgetPage() {
   }
 
   async function saveBudget() {
-    if (!selectedTripId) return;
+    if (!selectedTripId || !currentUserId) return;
 
     const amount = Number(budgetAmount);
     const currency = budgetCurrency.trim().toUpperCase();
@@ -266,11 +257,12 @@ export default function BudgetPage() {
       .upsert(
         {
           trip_id: selectedTripId,
+          user_id: currentUserId,
           total_budget: amount,
           currency,
           notes: budgetNotes.trim() || null,
         },
-        { onConflict: "trip_id" }
+        { onConflict: "trip_id,user_id" }
       );
 
     if (saveError) {
@@ -280,7 +272,7 @@ export default function BudgetPage() {
     }
 
     setShowBudgetForm(false);
-    setSuccess("Trip budget saved successfully.");
+    setSuccess("Your trip budget has been saved successfully.");
     await loadBudgetData();
     setSaving(false);
   }
@@ -319,7 +311,7 @@ export default function BudgetPage() {
   }
 
   async function saveExpense() {
-    if (!selectedTripId) return;
+    if (!selectedTripId || !currentUserId) return;
 
     const amount = Number(expenseForm.amount);
     const currency = expenseForm.currency.trim().toUpperCase();
@@ -354,6 +346,7 @@ export default function BudgetPage() {
 
     const expenseData = {
       trip_id: selectedTripId,
+      user_id: currentUserId,
       expense_name: expenseForm.expense_name.trim(),
       category: expenseForm.category,
       amount,
@@ -530,7 +523,7 @@ export default function BudgetPage() {
         </h1>
 
         <p style={{ color: "#85877B", marginTop: 0 }}>
-          Keep track of your family trip budget and expenses.
+          Track your own budget and expenses for each family trip.
         </p>
 
         <div
@@ -622,32 +615,30 @@ export default function BudgetPage() {
               }}
             >
               <h2 style={{ fontSize: "21px", margin: 0 }}>
-                {selectedTrip?.name} Budget
+                {selectedTrip?.name} - My Budget
               </h2>
 
-              {isAdmin && (
-                <button
-                  style={{
-                    ...buttonStyle,
-                    background: "#71845E",
-                    color: "#FFFFFF",
-                    border: "none",
-                  }}
-                  onClick={() => {
-                    setShowBudgetForm(!showBudgetForm);
-                    setError("");
-                  }}
-                >
-                  {showBudgetForm
-                    ? "Close Budget Form"
-                    : budget
-                      ? "Edit Trip Budget"
-                      : "+ Set Trip Budget"}
-                </button>
-              )}
+              <button
+                style={{
+                  ...buttonStyle,
+                  background: "#71845E",
+                  color: "#FFFFFF",
+                  border: "none",
+                }}
+                onClick={() => {
+                  setShowBudgetForm(!showBudgetForm);
+                  setError("");
+                }}
+              >
+                {showBudgetForm
+                  ? "Close Budget Form"
+                  : budget
+                    ? "Edit My Budget"
+                    : "+ Set My Budget"}
+              </button>
             </div>
 
-            {showBudgetForm && isAdmin && (
+            {showBudgetForm && (
               <section
                 style={{
                   ...cardStyle,
@@ -656,7 +647,7 @@ export default function BudgetPage() {
                 }}
               >
                 <h3 style={{ marginTop: 0, fontSize: "17px" }}>
-                  {budget ? "Edit Trip Budget" : "Set Trip Budget"}
+                  {budget ? "Edit My Budget" : "Set My Budget"}
                 </h3>
 
                 <div
@@ -719,7 +710,7 @@ export default function BudgetPage() {
                       opacity: saving ? 0.6 : 1,
                     }}
                   >
-                    {saving ? "Saving..." : "Save Budget"}
+                    {saving ? "Saving..." : "Save My Budget"}
                   </button>
 
                   <button
@@ -744,7 +735,7 @@ export default function BudgetPage() {
             >
               <div style={cardStyle}>
                 <p style={{ color: "#85877B", fontSize: "12px", margin: 0 }}>
-                  TOTAL BUDGET
+                  MY TOTAL BUDGET
                 </p>
                 <h2
                   style={{
@@ -779,13 +770,13 @@ export default function BudgetPage() {
                     marginBottom: 0,
                   }}
                 >
-                  Recorded expenses
+                  My recorded expenses
                 </p>
               </div>
 
               <div style={cardStyle}>
                 <p style={{ color: "#85877B", fontSize: "12px", margin: 0 }}>
-                  SPENT
+                  MY SPENDING
                 </p>
                 <h2
                   style={{
@@ -807,7 +798,7 @@ export default function BudgetPage() {
 
               <div style={cardStyle}>
                 <p style={{ color: "#85877B", fontSize: "12px", margin: 0 }}>
-                  REMAINING
+                  MY REMAINING BUDGET
                 </p>
                 <h2
                   style={{
@@ -842,7 +833,7 @@ export default function BudgetPage() {
                   }}
                 >
                   <strong style={{ fontSize: "14px" }}>
-                    Budget Usage
+                    My Budget Usage
                   </strong>
                   <strong style={{ color: "#71845E", fontSize: "14px" }}>
                     {totalBudget > 0
@@ -908,7 +899,7 @@ export default function BudgetPage() {
                 }}
               >
                 <h3 style={{ fontSize: "16px", marginTop: 0 }}>
-                  Expenses by Currency
+                  My Expenses by Currency
                 </h3>
 
                 <div
@@ -948,25 +939,23 @@ export default function BudgetPage() {
               }}
             >
               <h2 style={{ fontSize: "21px", margin: 0 }}>
-                Expense History
+                My Expense History
               </h2>
 
-              {isAdmin && (
-                <button
-                  onClick={openAddExpense}
-                  style={{
-                    ...buttonStyle,
-                    background: "#71845E",
-                    color: "#FFFFFF",
-                    border: "none",
-                  }}
-                >
-                  + Add Expense
-                </button>
-              )}
+              <button
+                onClick={openAddExpense}
+                style={{
+                  ...buttonStyle,
+                  background: "#71845E",
+                  color: "#FFFFFF",
+                  border: "none",
+                }}
+              >
+                + Add Expense
+              </button>
             </div>
 
-            {showExpenseForm && isAdmin && (
+            {showExpenseForm && (
               <section
                 style={{
                   ...cardStyle,
@@ -1179,7 +1168,7 @@ export default function BudgetPage() {
                   <div style={{ fontSize: "32px", marginBottom: "10px" }}>
                     🧾
                   </div>
-                  No expenses recorded yet.
+                  No personal expenses recorded yet.
                 </div>
               ) : (
                 <div>
@@ -1247,27 +1236,23 @@ export default function BudgetPage() {
                           )}
                         </strong>
 
-                        {isAdmin && (
-                          <>
-                            <button
-                              style={buttonStyle}
-                              onClick={() => openEditExpense(expense)}
-                            >
-                              Edit
-                            </button>
+                        <button
+                          style={buttonStyle}
+                          onClick={() => openEditExpense(expense)}
+                        >
+                          Edit
+                        </button>
 
-                            <button
-                              style={{
-                                ...buttonStyle,
-                                color: "#A34E42",
-                                borderColor: "#EAD5D0",
-                              }}
-                              onClick={() => deleteExpense(expense)}
-                            >
-                              Delete
-                            </button>
-                          </>
-                        )}
+                        <button
+                          style={{
+                            ...buttonStyle,
+                            color: "#A34E42",
+                            borderColor: "#EAD5D0",
+                          }}
+                          onClick={() => deleteExpense(expense)}
+                        >
+                          Delete
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -1275,19 +1260,17 @@ export default function BudgetPage() {
               )}
             </section>
 
-            {!isAdmin && (
-              <p
-                style={{
-                  textAlign: "center",
-                  fontSize: "12px",
-                  color: "#9A9A83",
-                  marginTop: "18px",
-                }}
-              >
-                You can view the trip budget and expenses. Only the Admin can
-                make changes.
-              </p>
-            )}
+            <p
+              style={{
+                textAlign: "center",
+                fontSize: "12px",
+                color: "#9A9A83",
+                marginTop: "18px",
+              }}
+            >
+              Your budget and expenses are private to your account. Only you
+              can manage your own records.
+            </p>
           </>
         )}
       </div>
