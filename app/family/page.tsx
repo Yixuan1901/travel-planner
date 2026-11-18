@@ -18,15 +18,30 @@ type Invitation = {
   created_at: string;
 };
 
+type Trip = {
+  id: string;
+  name: string;
+  destination: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  status: string | null;
+};
+
 export default function FamilyPage() {
   const supabase = useMemo(() => createClient(), []);
 
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [trips, setTrips] = useState<Trip[]>([]);
+  const [selectedTripId, setSelectedTripId] = useState("");
+  const [assignedMemberIds, setAssignedMemberIds] = useState<string[]>([]);
+
   const [loading, setLoading] = useState(true);
+  const [loadingAssignments, setLoadingAssignments] = useState(false);
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
   const [updatingMemberId, setUpdatingMemberId] = useState("");
+  const [updatingAssignmentId, setUpdatingAssignmentId] = useState("");
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] =
     useState<"success" | "error" | "">("");
@@ -34,18 +49,24 @@ export default function FamilyPage() {
   async function loadData() {
     setLoading(true);
 
-    const [memberResult, invitationResult] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("id, nickname, role, is_active")
-        .order("created_at", { ascending: true }),
+    const [memberResult, invitationResult, tripResult] =
+      await Promise.all([
+        supabase
+          .from("profiles")
+          .select("id, nickname, role, is_active")
+          .order("created_at", { ascending: true }),
 
-      supabase
-        .from("family_invitations")
-        .select("id, email, status, created_at")
-        .eq("status", "pending")
-        .order("created_at", { ascending: false }),
-    ]);
+        supabase
+          .from("family_invitations")
+          .select("id, email, status, created_at")
+          .eq("status", "pending")
+          .order("created_at", { ascending: false }),
+
+        supabase
+          .from("trips")
+          .select("id, name, destination, start_date, end_date, status")
+          .order("start_date", { ascending: true }),
+      ]);
 
     if (memberResult.error) {
       setMessage(memberResult.error.message);
@@ -61,12 +82,61 @@ export default function FamilyPage() {
       setInvitations(invitationResult.data || []);
     }
 
+    if (tripResult.error) {
+      setMessage(tripResult.error.message);
+      setMessageType("error");
+    } else {
+      const tripData = tripResult.data || [];
+      setTrips(tripData);
+
+      if (tripData.length > 0) {
+        setSelectedTripId((current) =>
+          current && tripData.some((trip) => trip.id === current)
+            ? current
+            : tripData[0].id
+        );
+      } else {
+        setSelectedTripId("");
+        setAssignedMemberIds([]);
+      }
+    }
+
     setLoading(false);
   }
 
   useEffect(() => {
     loadData();
   }, []);
+
+  async function loadAssignments(tripId: string) {
+    if (!tripId) {
+      setAssignedMemberIds([]);
+      return;
+    }
+
+    setLoadingAssignments(true);
+
+    const { data, error } = await supabase
+      .from("trip_members")
+      .select("user_id")
+      .eq("trip_id", tripId);
+
+    if (error) {
+      setMessage(error.message);
+      setMessageType("error");
+      setAssignedMemberIds([]);
+    } else {
+      setAssignedMemberIds((data || []).map((item) => item.user_id));
+    }
+
+    setLoadingAssignments(false);
+  }
+
+  useEffect(() => {
+    if (selectedTripId) {
+      loadAssignments(selectedTripId);
+    }
+  }, [selectedTripId]);
 
   async function handleInvite(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -160,8 +230,63 @@ export default function FamilyPage() {
     setUpdatingMemberId("");
   }
 
-  const activeMembers = members.filter(
+  async function handleAssignment(member: Member, checked: boolean) {
+    if (!selectedTripId) return;
+
+    setMessage("");
+    setMessageType("");
+    setUpdatingAssignmentId(member.id);
+
+    if (checked) {
+      const { error } = await supabase
+        .from("trip_members")
+        .insert({
+          trip_id: selectedTripId,
+          user_id: member.id,
+        });
+
+      if (error) {
+        setMessage(error.message);
+        setMessageType("error");
+      } else {
+        setAssignedMemberIds((current) =>
+          current.includes(member.id)
+            ? current
+            : [...current, member.id]
+        );
+        setMessage(`${member.nickname} added to this trip.`);
+        setMessageType("success");
+      }
+    } else {
+      const { error } = await supabase
+        .from("trip_members")
+        .delete()
+        .eq("trip_id", selectedTripId)
+        .eq("user_id", member.id);
+
+      if (error) {
+        setMessage(error.message);
+        setMessageType("error");
+      } else {
+        setAssignedMemberIds((current) =>
+          current.filter((id) => id !== member.id)
+        );
+        setMessage(`${member.nickname} removed from this trip.`);
+        setMessageType("success");
+      }
+    }
+
+    setUpdatingAssignmentId("");
+  }
+
+  const namedMembers = members.filter(
     (member) => Boolean(member.nickname?.trim())
+  );
+
+  const assignedCount = assignedMemberIds.length;
+
+  const selectedTrip = trips.find(
+    (trip) => trip.id === selectedTripId
   );
 
   return (
@@ -342,6 +467,225 @@ export default function FamilyPage() {
           ))}
         </section>
 
+        {/* Trip Assignments */}
+        <section style={{
+          background: "#FFFFFF",
+          borderRadius: "18px",
+          padding: "24px",
+          border: "1px solid #EAE8DC",
+          marginBottom: "24px"
+        }}>
+          <div style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px",
+            marginBottom: "12px"
+          }}>
+            <h2 style={{ fontSize: "19px", margin: 0 }}>
+              🧳 Trip Assignments
+            </h2>
+
+            <span style={{
+              background: "#EEF2E8",
+              color: "#71845E",
+              borderRadius: "20px",
+              padding: "7px 13px",
+              fontSize: "13px"
+            }}>
+              {assignedCount} Assigned
+            </span>
+          </div>
+
+          <p style={{
+            color: "#85877B",
+            fontSize: "14px",
+            lineHeight: 1.6,
+            marginBottom: "20px"
+          }}>
+            Choose which family members can access each trip.
+            Admin access is automatic.
+          </p>
+
+          {loading && <p>Loading trips...</p>}
+
+          {!loading && trips.length === 0 && (
+            <p style={{ color: "#85877B", fontSize: "14px" }}>
+              No trips found. Create a trip first.
+            </p>
+          )}
+
+          {!loading && trips.length > 0 && (
+            <>
+              <label style={{
+                display: "block",
+                fontSize: "14px",
+                fontWeight: 600,
+                marginBottom: "8px"
+              }}>
+                Select Trip
+              </label>
+
+              <select
+                value={selectedTripId}
+                onChange={(e) => setSelectedTripId(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "13px 14px",
+                  border: "1px solid #DEDCCF",
+                  borderRadius: "10px",
+                  fontSize: "14px",
+                  background: "#FFFFFF",
+                  color: "#394333",
+                  marginBottom: "18px"
+                }}
+              >
+                {trips.map((trip) => (
+                  <option key={trip.id} value={trip.id}>
+                    {trip.name}
+                    {trip.destination ? ` — ${trip.destination}` : ""}
+                  </option>
+                ))}
+              </select>
+
+              {selectedTrip && (
+                <div style={{
+                  background: "#F8F6EE",
+                  borderRadius: "12px",
+                  padding: "14px 16px",
+                  marginBottom: "18px",
+                  fontSize: "13px",
+                  color: "#77796E"
+                }}>
+                  <div style={{
+                    fontWeight: 600,
+                    color: "#394333",
+                    marginBottom: "5px"
+                  }}>
+                    {selectedTrip.name}
+                  </div>
+                  {selectedTrip.start_date && selectedTrip.end_date && (
+                    <div>
+                      {selectedTrip.start_date} – {selectedTrip.end_date}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div style={{
+                borderTop: "1px solid #F0EFE8",
+                paddingTop: "8px"
+              }}>
+                {loadingAssignments && (
+                  <p style={{ color: "#85877B", fontSize: "14px" }}>
+                    Loading assignments...
+                  </p>
+                )}
+
+                {!loadingAssignments && namedMembers.length === 0 && (
+                  <p style={{ color: "#85877B", fontSize: "14px" }}>
+                    No family members found.
+                  </p>
+                )}
+
+                {!loadingAssignments && namedMembers.map((member) => {
+                  const isAssigned = assignedMemberIds.includes(member.id);
+                  const isUpdating = updatingAssignmentId === member.id;
+
+                  return (
+                    <label
+                      key={member.id}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        padding: "15px 4px",
+                        borderBottom: "1px solid #F0EFE8",
+                        cursor: !member.is_active && !isAssigned
+                          ? "not-allowed"
+                          : "pointer",
+                        opacity: !member.is_active && !isAssigned ? 0.55 : 1
+                      }}
+                    >
+                      <div style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "12px"
+                      }}>
+                        <div style={{
+                          width: "40px",
+                          height: "40px",
+                          borderRadius: "50%",
+                          background: "#EEF2E8",
+                          display: "grid",
+                          placeItems: "center",
+                          fontSize: "18px"
+                        }}>
+                          ✈️
+                        </div>
+
+                        <div>
+                          <div style={{
+                            fontWeight: 600,
+                            fontSize: "14px"
+                          }}>
+                            {member.nickname}
+                          </div>
+                          <div style={{
+                            color: "#99998D",
+                            fontSize: "12px",
+                            marginTop: "4px"
+                          }}>
+                            {member.is_active ? "Active" : "Suspended"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "10px"
+                      }}>
+                        <span style={{
+                          color: isAssigned ? "#71845E" : "#99998D",
+                          fontSize: "12px",
+                          fontWeight: 600
+                        }}>
+                          {isUpdating
+                            ? "Updating..."
+                            : isAssigned
+                              ? "Assigned"
+                              : "Not assigned"}
+                        </span>
+
+                        <input
+                          type="checkbox"
+                          checked={isAssigned}
+                          disabled={
+                            isUpdating ||
+                            (!member.is_active && !isAssigned)
+                          }
+                          onChange={(e) =>
+                            handleAssignment(member, e.target.checked)
+                          }
+                          style={{
+                            width: "19px",
+                            height: "19px",
+                            accentColor: "#71845E",
+                            cursor: "pointer"
+                          }}
+                        />
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </section>
+
         {/* Family Members */}
         <section style={{
           background: "#FFFFFF",
@@ -366,19 +710,19 @@ export default function FamilyPage() {
               padding: "7px 13px",
               fontSize: "13px"
             }}>
-              {activeMembers.length} Members
+              {namedMembers.length} Members
             </span>
           </div>
 
           {loading && <p>Loading family members...</p>}
 
-          {!loading && activeMembers.length === 0 && (
+          {!loading && namedMembers.length === 0 && (
             <p style={{ color: "#85877B" }}>
               No family members found.
             </p>
           )}
 
-          {!loading && activeMembers.map((member) => (
+          {!loading && namedMembers.map((member) => (
             <div key={member.id} style={{
               display: "flex",
               alignItems: "center",
@@ -483,5 +827,3 @@ export default function FamilyPage() {
     </main>
   );
 }
-
-   
