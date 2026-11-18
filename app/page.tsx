@@ -4,11 +4,17 @@
 import { useEffect, useState } from "react";
 import { createClient } from "../utils/supabase/client";
 
+type QuickLink = {
+  icon: string;
+  title: string;
+  subtitle: string;
+};
+
 export default function Home() {
   const [daysLeft, setDaysLeft] = useState<number | null>(null);
   const [packingHref, setPackingHref] = useState("");
+  const [itineraryHref, setItineraryHref] = useState("");
 
-  // Countdown
   useEffect(() => {
     const today = new Date();
     const todayStart = new Date(
@@ -28,9 +34,8 @@ export default function Home() {
     );
   }, []);
 
-  // Load correct Packing List link according to user role
   useEffect(() => {
-    const loadPackingLink = async () => {
+    const loadUserLinks = async () => {
       const supabase = createClient();
 
       const {
@@ -50,11 +55,6 @@ export default function Home() {
         return;
       }
 
-      if (profile?.role === "admin") {
-        setPackingHref("/packing");
-        return;
-      }
-
       const { data: trip, error: tripError } = await supabase
         .from("trips")
         .select("id")
@@ -66,15 +66,21 @@ export default function Home() {
         return;
       }
 
-      if (trip?.id) {
+      if (!trip?.id) return;
+
+      setItineraryHref(`/trips/${trip.id}/itinerary`);
+
+      if (profile?.role === "admin") {
+        setPackingHref("/packing");
+      } else {
         setPackingHref(`/trips/${trip.id}/packing`);
       }
     };
 
-    loadPackingLink();
+    loadUserLinks();
   }, []);
 
-  const quickLinks = [
+  const quickLinks: QuickLink[] = [
     {
       icon: "✈️",
       title: "My Trips",
@@ -110,6 +116,11 @@ export default function Home() {
       title: "Family Members",
       subtitle: "Our travel team",
     },
+    {
+      icon: "📚",
+      title: "Travel Archive",
+      subtitle: "Our past adventures",
+    },
   ];
 
   const sidebarLinks = [
@@ -127,28 +138,38 @@ export default function Home() {
     window.location.assign(destination);
   };
 
-  const handleQuickLink = (title: string) => {
-    if (title === "My Trips") {
-      navigateTo("/trips");
-    }
+  const getDestination = (title: string): string => {
+    const destinations: Record<string, string> = {
+      "My Trips": "/trips",
+      "My Itinerary": itineraryHref,
+      "Budget Tracker": "/budget",
+      Budget: "/budget",
+      "Packing List": packingHref,
+      "Travel Map": "/travel-map",
+      "Research & Wishlist": "/research",
+      Research: "/research",
+      "Family Members": "/family",
+      Family: "/family",
+      "Travel Archive": "/archive",
+    };
 
-    if (title === "Packing List" && packingHref) {
-      navigateTo(packingHref);
-    }
+    return destinations[title] ?? "";
+  };
+
+  const handleQuickLink = (title: string) => {
+    const destination = getDestination(title);
+    if (destination) navigateTo(destination);
   };
 
   const handleSidebarLink = (label: string) => {
-    if (label === "Home") {
-      navigateTo("/");
-    }
+    const destination = getDestination(label);
+    if (destination) navigateTo(destination);
+  };
 
-    if (label === "My Trips") {
-      navigateTo("/trips");
-    }
-
-    if (label === "Packing List" && packingHref) {
-      navigateTo(packingHref);
-    }
+  const isLinkReady = (title: string) => {
+    if (title === "Packing List") return Boolean(packingHref);
+    if (title === "My Itinerary") return Boolean(itineraryHref);
+    return true;
   };
 
   return (
@@ -169,7 +190,6 @@ export default function Home() {
           gap: "28px",
         }}
       >
-        {/* Sidebar */}
         <aside
           style={{
             background: "#F5F1E6",
@@ -224,18 +244,23 @@ export default function Home() {
           </p>
 
           {sidebarLinks.map(([icon, label], index) => {
-            const isClickable = [
-              "Home",
-              "My Trips",
-              "Packing List",
-            ].includes(label);
-
-            const isPacking = label === "Packing List";
+            const ready = isLinkReady(label);
 
             return (
               <div
                 key={label}
-                onClick={() => handleSidebarLink(label)}
+                onClick={() => ready && handleSidebarLink(label)}
+                role="link"
+                tabIndex={ready ? 0 : -1}
+                onKeyDown={(event) => {
+                  if (
+                    ready &&
+                    (event.key === "Enter" || event.key === " ")
+                  ) {
+                    event.preventDefault();
+                    handleSidebarLink(label);
+                  }
+                }}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -249,10 +274,8 @@ export default function Home() {
                     index === 0 ? "#64764F" : "#777366",
                   fontWeight: index === 0 ? 800 : 600,
                   fontSize: "13px",
-                  cursor:
-                    isClickable && (!isPacking || packingHref)
-                      ? "pointer"
-                      : "default",
+                  cursor: ready ? "pointer" : "default",
+                  opacity: ready ? 1 : 0.55,
                 }}
               >
                 <span>{icon}</span>
@@ -297,10 +320,7 @@ export default function Home() {
           </div>
         </aside>
 
-        {/* Main Dashboard */}
         <section style={{ minWidth: 0 }}>
-
-          {/* Header */}
           <header
             style={{
               display: "flex",
@@ -352,7 +372,6 @@ export default function Home() {
             </div>
           </header>
 
-          {/* Welcome Banner */}
           <div
             style={{
               background:
@@ -438,7 +457,6 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Overview Cards */}
           <div
             style={{
               display: "grid",
@@ -483,7 +501,6 @@ export default function Home() {
             ))}
           </div>
 
-          {/* Quick Access */}
           <div style={{ marginBottom: "28px" }}>
             <h2 style={{ fontSize: "18px", color: "#64764F" }}>
               Quick Access 🌼
@@ -502,37 +519,46 @@ export default function Home() {
               }}
             >
               {quickLinks.map((item) => {
-                const isClickable =
-                  item.title === "My Trips" ||
-                  item.title === "Packing List";
-
-                const isPacking = item.title === "Packing List";
+                const ready = isLinkReady(item.title);
 
                 return (
                   <div
                     key={item.title}
-                    onClick={() => handleQuickLink(item.title)}
+                    onClick={() =>
+                      ready && handleQuickLink(item.title)
+                    }
+                    role="link"
+                    tabIndex={ready ? 0 : -1}
+                    onKeyDown={(event) => {
+                      if (
+                        ready &&
+                        (event.key === "Enter" || event.key === " ")
+                      ) {
+                        event.preventDefault();
+                        handleQuickLink(item.title);
+                      }
+                    }}
                     style={{
                       background: "#FFFFFF",
                       border: "1px solid #EAE5D9",
                       borderRadius: "18px",
                       padding: "18px",
-                      cursor:
-                        isClickable && (!isPacking || packingHref)
-                          ? "pointer"
-                          : "default",
+                      cursor: ready ? "pointer" : "default",
+                      opacity: ready ? 1 : 0.55,
                       transition: "transform 0.2s, box-shadow 0.2s",
                     }}
-                    onMouseEnter={(e) => {
-                      if (isClickable && (!isPacking || packingHref)) {
-                        e.currentTarget.style.transform = "translateY(-3px)";
-                        e.currentTarget.style.boxShadow =
+                    onMouseEnter={(event) => {
+                      if (ready) {
+                        event.currentTarget.style.transform =
+                          "translateY(-3px)";
+                        event.currentTarget.style.boxShadow =
                           "0 6px 18px rgba(100, 118, 79, 0.12)";
                       }
                     }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.transform = "translateY(0)";
-                      e.currentTarget.style.boxShadow = "none";
+                    onMouseLeave={(event) => {
+                      event.currentTarget.style.transform =
+                        "translateY(0)";
+                      event.currentTarget.style.boxShadow = "none";
                     }}
                   >
                     <div style={{ fontSize: "25px" }}>
@@ -565,7 +591,6 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Preparation Progress */}
           <div
             style={{
               background: "#F5F1E6",
@@ -626,7 +651,6 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Footer */}
           <footer
             style={{
               textAlign: "center",
