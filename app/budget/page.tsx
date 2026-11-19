@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -42,6 +43,11 @@ type ExpenseForm = {
   notes: string;
 };
 
+const currencies = [
+  { value: "MYR", label: "MYR – Malaysian Ringgit" },
+  { value: "JPY", label: "JPY – Japanese Yen" },
+];
+
 const categories = [
   { value: "flight", label: "✈️ Flight" },
   { value: "hotel", label: "🏨 Hotel" },
@@ -59,6 +65,9 @@ const today = () => {
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 };
+
+const validCurrency = (currency: string | null | undefined) =>
+  currency === "MYR" || currency === "JPY" ? currency : "JPY";
 
 const emptyExpenseForm: ExpenseForm = {
   expense_name: "",
@@ -185,7 +194,7 @@ export default function BudgetPage() {
 
     if (loadedBudget) {
       setBudgetAmount(String(loadedBudget.total_budget));
-      setBudgetCurrency(loadedBudget.currency || "JPY");
+      setBudgetCurrency(validCurrency(loadedBudget.currency));
       setBudgetNotes(loadedBudget.notes || "");
     } else {
       setBudgetAmount("");
@@ -232,7 +241,7 @@ export default function BudgetPage() {
     if (!selectedTripId || !currentUserId) return;
 
     const amount = Number(budgetAmount);
-    const currency = budgetCurrency.trim().toUpperCase();
+    const currency = validCurrency(budgetCurrency);
 
     if (
       budgetAmount.trim() === "" ||
@@ -240,11 +249,6 @@ export default function BudgetPage() {
       amount < 0
     ) {
       setError("Please enter a valid budget amount.");
-      return;
-    }
-
-    if (!currency) {
-      setError("Please enter a currency.");
       return;
     }
 
@@ -281,7 +285,9 @@ export default function BudgetPage() {
     setEditingExpenseId(null);
     setExpenseForm({
       ...emptyExpenseForm,
-      currency: budget?.currency || "JPY",
+      currency: budget?.currency
+        ? validCurrency(budget.currency)
+        : "JPY",
       expense_date: today(),
     });
     setShowExpenseForm(true);
@@ -295,7 +301,7 @@ export default function BudgetPage() {
       expense_name: expense.expense_name,
       category: expense.category,
       amount: String(expense.amount),
-      currency: expense.currency,
+      currency: validCurrency(expense.currency),
       expense_date: expense.expense_date,
       notes: expense.notes || "",
     });
@@ -314,7 +320,7 @@ export default function BudgetPage() {
     if (!selectedTripId || !currentUserId) return;
 
     const amount = Number(expenseForm.amount);
-    const currency = expenseForm.currency.trim().toUpperCase();
+    const currency = validCurrency(expenseForm.currency);
 
     if (!expenseForm.expense_name.trim()) {
       setError("Please enter an expense name.");
@@ -327,11 +333,6 @@ export default function BudgetPage() {
       amount <= 0
     ) {
       setError("Expense amount must be greater than zero.");
-      return;
-    }
-
-    if (!currency) {
-      setError("Please enter a currency.");
       return;
     }
 
@@ -673,14 +674,17 @@ export default function BudgetPage() {
 
                   <div>
                     <label style={labelStyle}>Currency</label>
-                    <input
+                    <select
                       style={inputStyle}
                       value={budgetCurrency}
-                      onChange={(e) =>
-                        setBudgetCurrency(e.target.value.toUpperCase())
-                      }
-                      placeholder="JPY"
-                    />
+                      onChange={(e) => setBudgetCurrency(e.target.value)}
+                    >
+                      {currencies.map((currency) => (
+                        <option key={currency.value} value={currency.value}>
+                          {currency.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
@@ -1034,17 +1038,22 @@ export default function BudgetPage() {
 
                     <div>
                       <label style={labelStyle}>Currency</label>
-                      <input
+                      <select
                         style={inputStyle}
                         value={expenseForm.currency}
                         onChange={(e) =>
                           setExpenseForm({
                             ...expenseForm,
-                            currency: e.target.value.toUpperCase(),
+                            currency: e.target.value,
                           })
                         }
-                        placeholder="JPY"
-                      />
+                      >
+                        {currencies.map((currency) => (
+                          <option key={currency.value} value={currency.value}>
+                            {currency.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div>
