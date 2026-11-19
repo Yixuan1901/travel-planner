@@ -1,8 +1,27 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createClient } from "../utils/supabase/client";
+
+type Trip = {
+  id: string;
+  name: string;
+  destination: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  traveller_count: number | null;
+  status: string | null;
+};
+
+type Expense = {
+  amount: number;
+  currency: string;
+};
+
+type ResearchItem = {
+  item_type: string;
+};
 
 type QuickLink = {
   icon: string;
@@ -11,74 +30,227 @@ type QuickLink = {
 };
 
 export default function Home() {
+  const supabase = useMemo(() => createClient(), []);
+
+  const [userId, setUserId] = useState("");
+  const [nickname, setNickname] = useState("");
+  const [role, setRole] = useState("");
+  const [trip, setTrip] = useState<Trip | null>(null);
   const [daysLeft, setDaysLeft] = useState<number | null>(null);
+
+  const [packingTotal, setPackingTotal] = useState(0);
+  const [packingDone, setPackingDone] = useState(0);
+
+  const [totalBudget, setTotalBudget] = useState<number | null>(null);
+  const [budgetCurrency, setBudgetCurrency] = useState("JPY");
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+
+  const [researchCount, setResearchCount] = useState(0);
+  const [wishlistCount, setWishlistCount] = useState(0);
+
   const [packingHref, setPackingHref] = useState("");
-  const [itineraryHref, setItineraryHref] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const today = new Date();
+  const todayString = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, "0"),
+    String(today.getDate()).padStart(2, "0"),
+  ].join("-");
 
   useEffect(() => {
-    const today = new Date();
-    const todayStart = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate()
-    );
-    const target = new Date(2027, 2, 6);
-
-    setDaysLeft(
-      Math.max(
-        0,
-        Math.ceil(
-          (target.getTime() - todayStart.getTime()) / 86400000
-        )
-      )
-    );
-  }, []);
-
-  useEffect(() => {
-    const loadUserLinks = async () => {
-      const supabase = createClient();
+    async function loadDashboard() {
+      setLoading(true);
 
       const {
         data: { user },
+        error: authError,
       } = await supabase.auth.getUser();
 
-      if (!user) return;
+      if (authError || !user) {
+        setLoading(false);
+        return;
+      }
 
-      const { data: profile, error: profileError } = await supabase
+      setUserId(user.id);
+
+      const { data: profile } = await supabase
         .from("profiles")
-        .select("role")
+        .select("nickname, role")
         .eq("id", user.id)
         .maybeSingle();
 
-      if (profileError) {
-        console.error("Unable to load user profile:", profileError);
-        return;
-      }
+      setNickname(profile?.nickname || "");
+      setRole(profile?.role || "member");
 
-      const { data: trip, error: tripError } = await supabase
+      const { data: tripData, error: tripError } = await supabase
         .from("trips")
-        .select("id")
-        .eq("name", "Japan 2027")
-        .maybeSingle();
+        .select(
+          "id, name, destination, start_date, end_date, traveller_count, status"
+        )
+        .order("start_date", { ascending: true });
 
       if (tripError) {
-        console.error("Unable to load Japan 2027 trip:", tripError);
+        console.error("Unable to load trips:", tripError);
+        setLoading(false);
         return;
       }
 
-      if (!trip?.id) return;
+      const availableTrips = tripData || [];
 
-      setItineraryHref(`/trips/${trip.id}/itinerary`);
+      const upcomingTrips = availableTrips.filter(
+        (item) =>
+          item.start_date &&
+          item.start_date >= todayString &&
+          item.status !== "completed"
+      );
+
+      const selectedTrip =
+        upcomingTrips[0] || availableTrips[0] || null;
+
+      setTrip(selectedTrip);
+
+      if (!selectedTrip) {
+        setLoading(false);
+        return;
+      }
 
       if (profile?.role === "admin") {
         setPackingHref("/packing");
       } else {
-        setPackingHref(`/trips/${trip.id}/packing`);
+        setPackingHref(`/trips/${selectedTrip.id}/packing`);
       }
-    };
 
-    loadUserLinks();
-  }, []);
+      if (selectedTrip.start_date) {
+        const [year, month, day] = selectedTrip.start_date
+          .split("-")
+          .map(Number);
+
+        const targetDate = new Date(year, month - 1, day);
+        const currentDate = new Date(
+          today.getFullYear(),
+          today.getMonth(),
+          today.getDate()
+        );
+
+        const difference = Math.ceil(
+          (targetDate.getTime() - currentDate.getTime()) / 86400000
+        );
+
+        setDaysLeft(difference);
+      } else {
+        setDaysLeft(null);
+      }
+
+      const [
+        packingResult,
+        budgetResult,
+        expenseResult,
+        researchResult,
+      ] = await Promise.all([
+        supabase
+          .from("personal_trip_packing_items")
+          .select("is_packed")
+          .eq("trip_id", selectedTrip.id)
+          .eq("user_id", user.id),
+
+        supabase
+          .from("trip_budgets")
+          .select("total_budget, currency")
+          .eq("trip_id", selectedTrip.id)
+          .eq("user_id", user.id)
+          .maybeSingle(),
+
+        supabase
+          .from("trip_expenses")
+          .select("amount, currency")
+          .eq("trip_id", selectedTrip.id)
+          .eq("user_id", user.id),
+
+        supabase
+          .from("trip_research")
+          .select("item_type")
+          .eq("trip_id", selectedTrip.id)
+          .eq("user_id", user.id),
+      ]);
+
+      if (packingResult.error) {
+        console.error("Unable to load packing:", packingResult.error);
+      } else {
+        const packingItems = packingResult.data || [];
+        setPackingTotal(packingItems.length);
+        setPackingDone(
+          packingItems.filter((item) => item.is_packed).length
+        );
+      }
+
+      if (budgetResult.error) {
+        console.error("Unable to load budget:", budgetResult.error);
+      } else if (budgetResult.data) {
+        setTotalBudget(Number(budgetResult.data.total_budget));
+        setBudgetCurrency(budgetResult.data.currency || "JPY");
+      }
+
+      if (expenseResult.error) {
+        console.error("Unable to load expenses:", expenseResult.error);
+      } else {
+        setExpenses(
+          (expenseResult.data || []).map((item) => ({
+            amount: Number(item.amount),
+            currency: item.currency || "JPY",
+          }))
+        );
+      }
+
+      if (researchResult.error) {
+        console.error("Unable to load research:", researchResult.error);
+      } else {
+        const savedItems = researchResult.data || [];
+
+        setResearchCount(
+          savedItems.filter((item) => item.item_type === "research").length
+        );
+
+        setWishlistCount(
+          savedItems.filter((item) => item.item_type === "wishlist").length
+        );
+      }
+
+      setLoading(false);
+    }
+
+    loadDashboard();
+  }, [supabase, todayString]);
+
+  const packingProgress =
+    packingTotal > 0
+      ? Math.round((packingDone / packingTotal) * 100)
+      : 0;
+
+  const spentInBudgetCurrency = expenses
+    .filter(
+      (expense) =>
+        expense.currency.toUpperCase() === budgetCurrency.toUpperCase()
+    )
+    .reduce((total, expense) => total + expense.amount, 0);
+
+  const formatDate = (date: string | null) => {
+    if (!date) return "Date not set";
+
+    const [year, month, day] = date.split("-").map(Number);
+
+    return new Date(year, month - 1, day).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
+  const formatMoney = (amount: number, currency: string) =>
+    `${currency} ${amount.toLocaleString("en-MY", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
 
   const quickLinks: QuickLink[] = [
     {
@@ -94,12 +266,12 @@ export default function Home() {
     {
       icon: "💰",
       title: "Budget Tracker",
-      subtitle: "Manage expenses",
+      subtitle: "Manage my expenses",
     },
     {
       icon: "🧳",
       title: "Packing List",
-      subtitle: "Don't forget anything",
+      subtitle: "My packing checklist",
     },
     {
       icon: "📍",
@@ -109,7 +281,7 @@ export default function Home() {
     {
       icon: "🔖",
       title: "Research & Wishlist",
-      subtitle: "Saved places and ideas",
+      subtitle: "My saved places and ideas",
     },
     {
       icon: "👨‍👩‍👧‍👦",
@@ -135,13 +307,17 @@ export default function Home() {
   ];
 
   const navigateTo = (destination: string) => {
-    window.location.assign(destination);
+    if (destination) {
+      window.location.assign(destination);
+    }
   };
 
   const getDestination = (title: string): string => {
     const destinations: Record<string, string> = {
       "My Trips": "/trips",
-      "My Itinerary": itineraryHref,
+      "My Itinerary": trip
+        ? `/trips/${trip.id}/itinerary`
+        : "",
       "Budget Tracker": "/budget",
       Budget: "/budget",
       "Packing List": packingHref,
@@ -157,18 +333,16 @@ export default function Home() {
   };
 
   const handleQuickLink = (title: string) => {
-    const destination = getDestination(title);
-    if (destination) navigateTo(destination);
+    navigateTo(getDestination(title));
   };
 
   const handleSidebarLink = (label: string) => {
-    const destination = getDestination(label);
-    if (destination) navigateTo(destination);
+    navigateTo(getDestination(label));
   };
 
   const isLinkReady = (title: string) => {
     if (title === "Packing List") return Boolean(packingHref);
-    if (title === "My Itinerary") return Boolean(itineraryHref);
+    if (title === "My Itinerary") return Boolean(trip);
     return true;
   };
 
@@ -179,6 +353,7 @@ export default function Home() {
         background: "#FFFDF6",
         color: "#49483F",
         padding: "28px",
+        fontFamily: "Arial, sans-serif",
       }}
     >
       <div
@@ -186,7 +361,7 @@ export default function Home() {
           maxWidth: "1400px",
           margin: "0 auto",
           display: "grid",
-          gridTemplateColumns: "220px minmax(0, 1fr)",
+          gridTemplateColumns: "minmax(190px, 220px) minmax(0, 1fr)",
           gap: "28px",
         }}
       >
@@ -268,10 +443,8 @@ export default function Home() {
                   padding: "12px",
                   marginTop: "5px",
                   borderRadius: "12px",
-                  background:
-                    index === 0 ? "#E5EBD9" : "transparent",
-                  color:
-                    index === 0 ? "#64764F" : "#777366",
+                  background: index === 0 ? "#E5EBD9" : "transparent",
+                  color: index === 0 ? "#64764F" : "#777366",
                   fontWeight: index === 0 ? 800 : 600,
                   fontSize: "13px",
                   cursor: ready ? "pointer" : "default",
@@ -350,7 +523,7 @@ export default function Home() {
                   fontWeight: 800,
                 }}
               >
-                Welcome to our travel world! 🌷
+                Welcome{nickname ? `, ${nickname}` : ""}! 🌷
               </h1>
 
               <p style={{ color: "#999487", fontSize: "13px" }}>
@@ -372,134 +545,300 @@ export default function Home() {
             </div>
           </header>
 
-          <div
-            style={{
-              background:
-                "linear-gradient(120deg, #E9EEDC, #F8EED4)",
-              borderRadius: "24px",
-              padding: "28px",
-              marginBottom: "24px",
-              position: "relative",
-              overflow: "hidden",
-            }}
-          >
+          {loading && (
             <div
               style={{
-                fontSize: "12px",
-                color: "#64764F",
-                fontWeight: 800,
+                background: "#FFFFFF",
+                padding: "24px",
+                borderRadius: "18px",
+                marginBottom: "24px",
+                color: "#85877B",
               }}
             >
-              ✨ NEXT ADVENTURE
+              Loading your travel dashboard...
             </div>
+          )}
 
-            <h2
-              style={{
-                fontSize: "27px",
-                color: "#536747",
-                margin: "10px 0 5px",
-              }}
-            >
-              Japan 2027 🇯🇵
-            </h2>
-
-            <p style={{ fontSize: "13px", color: "#777366" }}>
-              Osaka · Kyoto · Nara
-            </p>
-
+          {!loading && !trip && (
             <div
               style={{
-                display: "flex",
-                gap: "22px",
-                flexWrap: "wrap",
-                marginTop: "22px",
+                background: "#FFFFFF",
+                padding: "28px",
+                borderRadius: "20px",
+                border: "1px solid #EAE5D9",
+                marginBottom: "24px",
               }}
             >
-              <div>
-                <div style={{ fontSize: "11px", color: "#88836F" }}>
-                  TRAVEL DATES
-                </div>
-                <strong style={{ fontSize: "14px" }}>
-                  6 – 11 March 2027
-                </strong>
-              </div>
-
-              <div>
-                <div style={{ fontSize: "11px", color: "#88836F" }}>
-                  TRAVELLERS
-                </div>
-                <strong style={{ fontSize: "14px" }}>
-                  5 People
-                </strong>
-              </div>
-
-              <div>
-                <div style={{ fontSize: "11px", color: "#88836F" }}>
-                  COUNTDOWN
-                </div>
-                <strong style={{ fontSize: "14px" }}>
-                  {daysLeft === null
-                    ? "..."
-                    : `${daysLeft} days to go!`}
-                </strong>
-              </div>
+              <h2 style={{ color: "#64764F", marginTop: 0 }}>
+                No trips yet 🌱
+              </h2>
+              <p style={{ color: "#999487", fontSize: "13px" }}>
+                Create or join a trip to start planning your next adventure.
+              </p>
+              <button
+                onClick={() => navigateTo("/trips")}
+                style={primaryButtonStyle}
+              >
+                Go to My Trips
+              </button>
             </div>
+          )}
 
-            <div
-              style={{
-                position: "absolute",
-                right: "30px",
-                top: "20px",
-                fontSize: "65px",
-              }}
-            >
-              🗾
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(150px, 1fr))",
-              gap: "14px",
-              marginBottom: "28px",
-            }}
-          >
-            {[
-              ["✈️", "1", "Upcoming Trip"],
-              ["📍", "3", "Destinations"],
-              ["👨‍👩‍👧‍👦", "5", "Travellers"],
-              ["🧳", "0%", "Packing Progress"],
-            ].map(([icon, number, label]) => (
+          {trip && (
+            <>
               <div
-                key={label}
                 style={{
-                  background: "#FFFFFF",
-                  border: "1px solid #EAE5D9",
-                  borderRadius: "18px",
-                  padding: "18px",
+                  background:
+                    "linear-gradient(120deg, #E9EEDC, #F8EED4)",
+                  borderRadius: "24px",
+                  padding: "28px",
+                  marginBottom: "24px",
+                  position: "relative",
+                  overflow: "hidden",
                 }}
               >
-                <div style={{ fontSize: "22px" }}>{icon}</div>
+                <div
+                  style={{
+                    fontSize: "12px",
+                    color: "#64764F",
+                    fontWeight: 800,
+                  }}
+                >
+                  ✨ NEXT ADVENTURE
+                </div>
+
+                <h2
+                  style={{
+                    fontSize: "27px",
+                    color: "#536747",
+                    margin: "10px 0 5px",
+                  }}
+                >
+                  {trip.name}
+                </h2>
+
+                <p style={{ fontSize: "13px", color: "#777366" }}>
+                  {trip.destination || "Destination not set"}
+                </p>
 
                 <div
                   style={{
-                    fontSize: "25px",
-                    fontWeight: 800,
-                    color: "#64764F",
-                    marginTop: "8px",
+                    display: "flex",
+                    gap: "22px",
+                    flexWrap: "wrap",
+                    marginTop: "22px",
                   }}
                 >
-                  {number}
+                  <div>
+                    <div style={eyebrowStyle}>TRAVEL DATES</div>
+                    <strong style={{ fontSize: "14px" }}>
+                      {formatDate(trip.start_date)} – {formatDate(trip.end_date)}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <div style={eyebrowStyle}>TRAVELLERS</div>
+                    <strong style={{ fontSize: "14px" }}>
+                      {trip.traveller_count ?? "—"} People
+                    </strong>
+                  </div>
+
+                  <div>
+                    <div style={eyebrowStyle}>COUNTDOWN</div>
+                    <strong style={{ fontSize: "14px" }}>
+                      {daysLeft === null
+                        ? "Not set"
+                        : daysLeft > 0
+                          ? `${daysLeft} days to go!`
+                          : daysLeft === 0
+                            ? "Trip starts today!"
+                            : "Trip has started"}
+                    </strong>
+                  </div>
                 </div>
 
-                <div style={{ fontSize: "12px", color: "#999487" }}>
-                  {label}
+                <div
+                  style={{
+                    position: "absolute",
+                    right: "30px",
+                    top: "20px",
+                    fontSize: "65px",
+                  }}
+                >
+                  🗾
+                </div>
+
+                <button
+                  onClick={() => navigateTo(`/trips/${trip.id}/itinerary`)}
+                  style={{
+                    ...primaryButtonStyle,
+                    marginTop: "22px",
+                  }}
+                >
+                  View Itinerary →
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                  gap: "14px",
+                  marginBottom: "28px",
+                }}
+              >
+                <SummaryCard
+                  icon="✈️"
+                  number="1"
+                  label="Selected Trip"
+                />
+
+                <SummaryCard
+                  icon="📍"
+                  number={
+                    trip.destination
+                      ? trip.destination.split(",").length.toString()
+                      : "—"
+                  }
+                  label="Destination"
+                />
+
+                <SummaryCard
+                  icon="👨‍👩‍👧‍👦"
+                  number={String(trip.traveller_count ?? "—")}
+                  label="Travellers"
+                />
+
+                <SummaryCard
+                  icon="🧳"
+                  number={`${packingProgress}%`}
+                  label="My Packing Progress"
+                />
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                  gap: "14px",
+                  marginBottom: "28px",
+                }}
+              >
+                <div style={infoCardStyle}>
+                  <div style={{ fontSize: "22px" }}>💰</div>
+                  <h3 style={cardHeadingStyle}>My Budget</h3>
+
+                  <div style={{
+                    fontSize: "19px",
+                    fontWeight: 800,
+                    color: "#64764F",
+                    marginTop: "12px",
+                  }}>
+                    {totalBudget === null
+                      ? "Not set"
+                      : formatMoney(totalBudget, budgetCurrency)}
+                  </div>
+
+                  <p style={mutedTextStyle}>
+                    Spent: {formatMoney(spentInBudgetCurrency, budgetCurrency)}
+                  </p>
+
+                  {totalBudget !== null && (
+                    <div style={progressTrackStyle}>
+                      <div
+                        style={{
+                          height: "100%",
+                          width: `${
+                            totalBudget > 0
+                              ? Math.min(
+                                  100,
+                                  (spentInBudgetCurrency / totalBudget) * 100
+                                )
+                              : 0
+                          }%`,
+                          background: "#D6A85F",
+                          borderRadius: "20px",
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    onClick={() => navigateTo("/budget")}
+                    style={textButtonStyle}
+                  >
+                    View Budget →
+                  </button>
+                </div>
+
+                <div style={infoCardStyle}>
+                  <div style={{ fontSize: "22px" }}>🧳</div>
+                  <h3 style={cardHeadingStyle}>My Packing List</h3>
+
+                  <div style={{
+                    fontSize: "19px",
+                    fontWeight: 800,
+                    color: "#64764F",
+                    marginTop: "12px",
+                  }}>
+                    {packingDone} / {packingTotal} packed
+                  </div>
+
+                  <p style={mutedTextStyle}>
+                    {packingTotal === 0
+                      ? "Your personal list is empty."
+                      : `${packingProgress}% completed`}
+                  </p>
+
+                  <div style={progressTrackStyle}>
+                    <div
+                      style={{
+                        height: "100%",
+                        width: `${packingProgress}%`,
+                        background: "#8B9B72",
+                        borderRadius: "20px",
+                      }}
+                    />
+                  </div>
+
+                  <button
+                    onClick={() => navigateTo(packingHref)}
+                    style={textButtonStyle}
+                  >
+                    View Packing List →
+                  </button>
+                </div>
+
+                <div style={infoCardStyle}>
+                  <div style={{ fontSize: "22px" }}>🔖</div>
+                  <h3 style={cardHeadingStyle}>Research & Wishlist</h3>
+
+                  <div style={{
+                    display: "flex",
+                    gap: "18px",
+                    marginTop: "12px",
+                  }}>
+                    <div>
+                      <div style={metricNumberStyle}>{researchCount}</div>
+                      <div style={mutedTextStyle}>Research</div>
+                    </div>
+
+                    <div>
+                      <div style={metricNumberStyle}>{wishlistCount}</div>
+                      <div style={mutedTextStyle}>Wishlist</div>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => navigateTo("/research")}
+                    style={textButtonStyle}
+                  >
+                    View Saved Items →
+                  </button>
                 </div>
               </div>
-            ))}
-          </div>
+            </>
+          )}
 
           <div style={{ marginBottom: "28px" }}>
             <h2 style={{ fontSize: "18px", color: "#64764F" }}>
@@ -513,8 +852,7 @@ export default function Home() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns:
-                  "repeat(auto-fit, minmax(190px, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
                 gap: "14px",
               }}
             >
@@ -524,9 +862,7 @@ export default function Home() {
                 return (
                   <div
                     key={item.title}
-                    onClick={() =>
-                      ready && handleQuickLink(item.title)
-                    }
+                    onClick={() => ready && handleQuickLink(item.title)}
                     role="link"
                     tabIndex={ready ? 0 : -1}
                     onKeyDown={(event) => {
@@ -549,21 +885,17 @@ export default function Home() {
                     }}
                     onMouseEnter={(event) => {
                       if (ready) {
-                        event.currentTarget.style.transform =
-                          "translateY(-3px)";
+                        event.currentTarget.style.transform = "translateY(-3px)";
                         event.currentTarget.style.boxShadow =
                           "0 6px 18px rgba(100, 118, 79, 0.12)";
                       }
                     }}
                     onMouseLeave={(event) => {
-                      event.currentTarget.style.transform =
-                        "translateY(0)";
+                      event.currentTarget.style.transform = "translateY(0)";
                       event.currentTarget.style.boxShadow = "none";
                     }}
                   >
-                    <div style={{ fontSize: "25px" }}>
-                      {item.icon}
-                    </div>
+                    <div style={{ fontSize: "25px" }}>{item.icon}</div>
 
                     <div
                       style={{
@@ -591,65 +923,60 @@ export default function Home() {
             </div>
           </div>
 
-          <div
-            style={{
-              background: "#F5F1E6",
-              borderRadius: "20px",
-              padding: "22px",
-              marginBottom: "24px",
-            }}
-          >
-            <h2
-              style={{
-                fontSize: "17px",
-                color: "#64764F",
-                margin: "0 0 6px",
-              }}
-            >
-              Japan 2027 Preparation 🌱
-            </h2>
-
-            <p
-              style={{
-                fontSize: "12px",
-                color: "#999487",
-                marginTop: 0,
-              }}
-            >
-              A little progress every day!
-            </p>
-
+          {trip && (
             <div
               style={{
-                height: "9px",
-                background: "#E3DDCF",
+                background: "#F5F1E6",
                 borderRadius: "20px",
-                overflow: "hidden",
-                marginTop: "16px",
+                padding: "22px",
+                marginBottom: "24px",
               }}
             >
+              <h2
+                style={{
+                  fontSize: "17px",
+                  color: "#64764F",
+                  margin: "0 0 6px",
+                }}
+              >
+                {trip.name} Preparation 🌱
+              </h2>
+
+              <p
+                style={{
+                  fontSize: "12px",
+                  color: "#999487",
+                  marginTop: 0,
+                }}
+              >
+                Your personal packing progress.
+              </p>
+
+              <div style={progressTrackStyle}>
+                <div
+                  style={{
+                    width: `${packingProgress}%`,
+                    height: "100%",
+                    background: "#8B9B72",
+                    borderRadius: "20px",
+                  }}
+                />
+              </div>
+
               <div
                 style={{
-                  width: "0%",
-                  height: "100%",
-                  background: "#8B9B72",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: "11px",
+                  color: "#999487",
+                  marginTop: "8px",
                 }}
-              />
+              >
+                <span>{packingDone} of {packingTotal} items packed</span>
+                <strong>{packingProgress}%</strong>
+              </div>
             </div>
-
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: "11px",
-                color: "#999487",
-                marginTop: "8px",
-              }}
-            >
-              <span>Trip preparation</span>
-              <strong>Getting started</strong>
-            </div>
-          </div>
+          )}
 
           <footer
             style={{
@@ -666,3 +993,98 @@ export default function Home() {
     </main>
   );
 }
+
+function SummaryCard({
+  icon,
+  number,
+  label,
+}: {
+  icon: string;
+  number: string;
+  label: string;
+}) {
+  return (
+    <div
+      style={{
+        background: "#FFFFFF",
+        border: "1px solid #EAE5D9",
+        borderRadius: "18px",
+        padding: "18px",
+      }}
+    >
+      <div style={{ fontSize: "22px" }}>{icon}</div>
+      <div
+        style={{
+          fontSize: "25px",
+          fontWeight: 800,
+          color: "#64764F",
+          marginTop: "8px",
+        }}
+      >
+        {number}
+      </div>
+      <div style={{ fontSize: "12px", color: "#999487" }}>{label}</div>
+    </div>
+  );
+}
+
+const eyebrowStyle: React.CSSProperties = {
+  fontSize: "11px",
+  color: "#88836F",
+  marginBottom: "4px",
+};
+
+const infoCardStyle: React.CSSProperties = {
+  background: "#FFFFFF",
+  border: "1px solid #EAE5D9",
+  borderRadius: "18px",
+  padding: "20px",
+};
+
+const cardHeadingStyle: React.CSSProperties = {
+  fontSize: "15px",
+  color: "#64764F",
+  margin: "10px 0 0",
+};
+
+const mutedTextStyle: React.CSSProperties = {
+  fontSize: "12px",
+  color: "#999487",
+  marginTop: "7px",
+};
+
+const metricNumberStyle: React.CSSProperties = {
+  fontSize: "23px",
+  fontWeight: 800,
+  color: "#64764F",
+};
+
+const progressTrackStyle: React.CSSProperties = {
+  height: "9px",
+  background: "#E3DDCF",
+  borderRadius: "20px",
+  overflow: "hidden",
+  marginTop: "14px",
+};
+
+const primaryButtonStyle: React.CSSProperties = {
+  padding: "11px 17px",
+  border: "none",
+  borderRadius: "10px",
+  background: "#71845E",
+  color: "#FFFFFF",
+  fontSize: "13px",
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+const textButtonStyle: React.CSSProperties = {
+  marginTop: "16px",
+  padding: 0,
+  border: "none",
+  background: "transparent",
+  color: "#71845E",
+  fontSize: "12px",
+  fontWeight: 700,
+  cursor: "pointer",
+};
