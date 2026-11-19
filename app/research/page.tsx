@@ -91,8 +91,10 @@ export default function ResearchPage() {
       if (error) {
         setMessage(error.message);
         setMessageType("error");
+        setLoading(false);
       } else {
         setTrips(data || []);
+
         if (data && data.length > 0) {
           setSelectedTripId(data[0].id);
         } else {
@@ -144,6 +146,7 @@ export default function ResearchPage() {
 
   function openEditForm(item: ResearchItem) {
     setEditingId(item.id);
+
     setForm({
       title: item.title,
       category: item.category,
@@ -160,6 +163,7 @@ export default function ResearchPage() {
       notes: item.notes || "",
       status: item.status,
     });
+
     setShowForm(true);
     setMessage("");
   }
@@ -194,7 +198,7 @@ export default function ResearchPage() {
       website_url: form.website_url.trim() || null,
       google_maps_url: form.google_maps_url.trim() || null,
       estimated_cost: cost,
-      currency: form.currency.trim().toUpperCase() || "JPY",
+      currency: form.currency,
       notes: form.notes.trim() || null,
       status: form.status,
       updated_at: new Date().toISOString(),
@@ -227,6 +231,7 @@ export default function ResearchPage() {
       setShowForm(false);
       setEditingId("");
       setForm(emptyForm);
+
       await loadItems(selectedTripId, userId);
     }
 
@@ -234,9 +239,7 @@ export default function ResearchPage() {
   }
 
   async function handleDelete(item: ResearchItem) {
-    const confirmed = window.confirm(
-      `Delete "${item.title}"?`
-    );
+    const confirmed = window.confirm(`Delete "${item.title}"?`);
 
     if (!confirmed) return;
 
@@ -309,54 +312,43 @@ export default function ResearchPage() {
   }
 
   return (
-    <main style={{
-      minHeight: "100vh",
-      background: "#F8F6EE",
-      padding: "40px 20px",
-      color: "#394333",
-      fontFamily: "Arial, sans-serif"
-    }}>
+    <main
+      style={{
+        minHeight: "100vh",
+        background: "#F8F6EE",
+        padding: "40px 20px",
+        color: "#394333",
+      }}
+    >
       <div style={{ maxWidth: "1100px", margin: "0 auto" }}>
-
-        <a href="/" style={{
-          color: "#71845E",
-          textDecoration: "none",
-          fontSize: "14px"
-        }}>
+        <a
+          href="/"
+          style={{
+            color: "#71845E",
+            textDecoration: "none",
+            fontSize: "14px",
+          }}
+        >
           ← Back to Dashboard
         </a>
 
-        <h1 style={{
-          fontSize: "32px",
-          marginTop: "28px",
-          marginBottom: "8px"
-        }}>
+        <h1
+          style={{
+            fontSize: "32px",
+            marginTop: "28px",
+            marginBottom: "8px",
+          }}
+        >
           Research & Wishlist
         </h1>
 
-        <p style={{
-          color: "#85877B",
-          marginBottom: "28px"
-        }}>
+        <p style={{ color: "#85877B", marginBottom: "28px" }}>
           Keep all your travel ideas and discoveries in one place.
         </p>
 
         {trips.length > 0 && (
-          <section style={{
-            background: "#FFFFFF",
-            borderRadius: "16px",
-            padding: "20px",
-            border: "1px solid #EAE8DC",
-            marginBottom: "22px"
-          }}>
-            <label style={{
-              display: "block",
-              fontSize: "14px",
-              fontWeight: 600,
-              marginBottom: "8px"
-            }}>
-              Select Trip
-            </label>
+          <section style={sectionStyle}>
+            <label style={labelStyle}>Select Trip</label>
 
             <select
               value={selectedTripId}
@@ -364,14 +356,7 @@ export default function ResearchPage() {
                 setSelectedTripId(e.target.value);
                 setShowForm(false);
               }}
-              style={{
-                width: "100%",
-                padding: "12px",
-                border: "1px solid #DEDCCF",
-                borderRadius: "10px",
-                background: "#FFFFFF",
-                fontSize: "14px"
-              }}
+              style={inputStyle}
             >
               {trips.map((trip) => (
                 <option key={trip.id} value={trip.id}>
@@ -384,84 +369,37 @@ export default function ResearchPage() {
         )}
 
         {trips.length === 0 && !loading && (
-          <section style={{
-            background: "#FFFFFF",
-            borderRadius: "16px",
-            padding: "24px",
-            marginBottom: "22px"
-          }}>
+          <section style={sectionStyle}>
             No trips available. Please create a trip first.
           </section>
         )}
 
         {trips.length > 0 && (
           <>
-            <div style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-              gap: "14px",
-              marginBottom: "22px"
-            }}>
-              <div style={{
-                background: "#FFFFFF",
-                borderRadius: "16px",
-                padding: "20px",
-                border: "1px solid #EAE8DC"
-              }}>
-                <div style={{ color: "#85877B", fontSize: "13px" }}>
-                  Total Saved
-                </div>
-                <div style={{ fontSize: "28px", fontWeight: 700, marginTop: "6px" }}>
-                  {items.length}
-                </div>
-              </div>
-
-              <div style={{
-                background: "#FFFFFF",
-                borderRadius: "16px",
-                padding: "20px",
-                border: "1px solid #EAE8DC"
-              }}>
-                <div style={{ color: "#85877B", fontSize: "13px" }}>
-                  Research
-                </div>
-                <div style={{ fontSize: "28px", fontWeight: 700, marginTop: "6px" }}>
-                  {researchCount}
-                </div>
-              </div>
-
-              <div style={{
-                background: "#FFFFFF",
-                borderRadius: "16px",
-                padding: "20px",
-                border: "1px solid #EAE8DC"
-              }}>
-                <div style={{ color: "#85877B", fontSize: "13px" }}>
-                  Wishlist
-                </div>
-                <div style={{ fontSize: "28px", fontWeight: 700, marginTop: "6px" }}>
-                  {wishlistCount}
-                </div>
-              </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                gap: "14px",
+                marginBottom: "22px",
+              }}
+            >
+              <SummaryCard label="Total Saved" number={items.length} />
+              <SummaryCard label="Research" number={researchCount} />
+              <SummaryCard label="Wishlist" number={wishlistCount} />
             </div>
 
-            <div style={{
-              display: "flex",
-              gap: "10px",
-              flexWrap: "wrap",
-              marginBottom: "22px"
-            }}>
+            <div
+              style={{
+                display: "flex",
+                gap: "10px",
+                flexWrap: "wrap",
+                marginBottom: "22px",
+              }}
+            >
               <button
                 onClick={() => openNewForm("research")}
-                style={{
-                  padding: "12px 18px",
-                  background: "#71845E",
-                  color: "#FFFFFF",
-                  border: "none",
-                  borderRadius: "10px",
-                  fontWeight: 600,
-                  cursor: "pointer"
-                }}
+                style={primaryButtonStyle}
               >
                 + Add Research
               </button>
@@ -469,13 +407,8 @@ export default function ResearchPage() {
               <button
                 onClick={() => openNewForm("wishlist")}
                 style={{
-                  padding: "12px 18px",
+                  ...primaryButtonStyle,
                   background: "#D6A85F",
-                  color: "#FFFFFF",
-                  border: "none",
-                  borderRadius: "10px",
-                  fontWeight: 600,
-                  cursor: "pointer"
                 }}
               >
                 + Add to Wishlist
@@ -483,29 +416,21 @@ export default function ResearchPage() {
             </div>
 
             {showForm && (
-              <section style={{
-                background: "#FFFFFF",
-                borderRadius: "18px",
-                padding: "24px",
-                border: "1px solid #EAE8DC",
-                marginBottom: "24px"
-              }}>
+              <section style={{ ...sectionStyle, marginBottom: "24px" }}>
                 <h2 style={{ fontSize: "20px", marginTop: 0 }}>
                   {editingId ? "Edit Item" : "Add New Item"}
                 </h2>
 
                 <form onSubmit={handleSave}>
-                  <div style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                    gap: "15px"
-                  }}>
+                  <div style={formGridStyle}>
                     <div>
                       <label style={labelStyle}>Title *</label>
                       <input
                         required
                         value={form.title}
-                        onChange={(e) => setForm({ ...form, title: e.target.value })}
+                        onChange={(e) =>
+                          setForm({ ...form, title: e.target.value })
+                        }
                         placeholder="e.g. Universal Studios Japan"
                         style={inputStyle}
                       />
@@ -515,7 +440,9 @@ export default function ResearchPage() {
                       <label style={labelStyle}>Type</label>
                       <select
                         value={form.item_type}
-                        onChange={(e) => setForm({ ...form, item_type: e.target.value })}
+                        onChange={(e) =>
+                          setForm({ ...form, item_type: e.target.value })
+                        }
                         style={inputStyle}
                       >
                         <option value="research">Research</option>
@@ -527,7 +454,9 @@ export default function ResearchPage() {
                       <label style={labelStyle}>Category</label>
                       <select
                         value={form.category}
-                        onChange={(e) => setForm({ ...form, category: e.target.value })}
+                        onChange={(e) =>
+                          setForm({ ...form, category: e.target.value })
+                        }
                         style={inputStyle}
                       >
                         {categories.map((category) => (
@@ -542,7 +471,9 @@ export default function ResearchPage() {
                       <label style={labelStyle}>Location</label>
                       <input
                         value={form.location}
-                        onChange={(e) => setForm({ ...form, location: e.target.value })}
+                        onChange={(e) =>
+                          setForm({ ...form, location: e.target.value })
+                        }
                         placeholder="e.g. Osaka"
                         style={inputStyle}
                       />
@@ -552,7 +483,9 @@ export default function ResearchPage() {
                       <label style={labelStyle}>Address</label>
                       <input
                         value={form.address}
-                        onChange={(e) => setForm({ ...form, address: e.target.value })}
+                        onChange={(e) =>
+                          setForm({ ...form, address: e.target.value })
+                        }
                         placeholder="Full address"
                         style={inputStyle}
                       />
@@ -563,7 +496,9 @@ export default function ResearchPage() {
                       <input
                         type="url"
                         value={form.website_url}
-                        onChange={(e) => setForm({ ...form, website_url: e.target.value })}
+                        onChange={(e) =>
+                          setForm({ ...form, website_url: e.target.value })
+                        }
                         placeholder="https://..."
                         style={inputStyle}
                       />
@@ -574,7 +509,9 @@ export default function ResearchPage() {
                       <input
                         type="url"
                         value={form.google_maps_url}
-                        onChange={(e) => setForm({ ...form, google_maps_url: e.target.value })}
+                        onChange={(e) =>
+                          setForm({ ...form, google_maps_url: e.target.value })
+                        }
                         placeholder="https://maps.google.com/..."
                         style={inputStyle}
                       />
@@ -587,7 +524,12 @@ export default function ResearchPage() {
                         min="0"
                         step="0.01"
                         value={form.estimated_cost}
-                        onChange={(e) => setForm({ ...form, estimated_cost: e.target.value })}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            estimated_cost: e.target.value,
+                          })
+                        }
                         placeholder="0.00"
                         style={inputStyle}
                       />
@@ -595,19 +537,25 @@ export default function ResearchPage() {
 
                     <div>
                       <label style={labelStyle}>Currency</label>
-                      <input
+                      <select
                         value={form.currency}
-                        onChange={(e) => setForm({ ...form, currency: e.target.value })}
-                        placeholder="JPY"
+                        onChange={(e) =>
+                          setForm({ ...form, currency: e.target.value })
+                        }
                         style={inputStyle}
-                      />
+                      >
+                        <option value="MYR">MYR – Malaysian Ringgit (RM)</option>
+                        <option value="JPY">JPY – Japanese Yen (¥)</option>
+                      </select>
                     </div>
 
                     <div>
                       <label style={labelStyle}>Status</label>
                       <select
                         value={form.status}
-                        onChange={(e) => setForm({ ...form, status: e.target.value })}
+                        onChange={(e) =>
+                          setForm({ ...form, status: e.target.value })
+                        }
                         style={inputStyle}
                       >
                         <option value="saved">Saved</option>
@@ -622,34 +570,30 @@ export default function ResearchPage() {
                     <label style={labelStyle}>Notes</label>
                     <textarea
                       value={form.notes}
-                      onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                      onChange={(e) =>
+                        setForm({ ...form, notes: e.target.value })
+                      }
                       rows={4}
                       placeholder="Add your research, ideas, reminders..."
                       style={{
                         ...inputStyle,
-                        resize: "vertical"
+                        resize: "vertical",
                       }}
                     />
                   </div>
 
-                  <div style={{
-                    display: "flex",
-                    gap: "10px",
-                    marginTop: "20px",
-                    flexWrap: "wrap"
-                  }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "10px",
+                      marginTop: "20px",
+                      flexWrap: "wrap",
+                    }}
+                  >
                     <button
                       type="submit"
                       disabled={saving}
-                      style={{
-                        padding: "12px 20px",
-                        border: "none",
-                        borderRadius: "10px",
-                        background: "#71845E",
-                        color: "#FFFFFF",
-                        fontWeight: 600,
-                        cursor: "pointer"
-                      }}
+                      style={primaryButtonStyle}
                     >
                       {saving ? "Saving..." : "Save Item"}
                     </button>
@@ -660,14 +604,7 @@ export default function ResearchPage() {
                         setShowForm(false);
                         setEditingId("");
                       }}
-                      style={{
-                        padding: "12px 20px",
-                        border: "1px solid #DEDCCF",
-                        borderRadius: "10px",
-                        background: "#FFFFFF",
-                        color: "#394333",
-                        cursor: "pointer"
-                      }}
+                      style={secondaryButtonStyle}
                     >
                       Cancel
                     </button>
@@ -676,18 +613,8 @@ export default function ResearchPage() {
               </section>
             )}
 
-            <section style={{
-              background: "#FFFFFF",
-              borderRadius: "18px",
-              padding: "22px",
-              border: "1px solid #EAE8DC",
-              marginBottom: "24px"
-            }}>
-              <div style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: "12px"
-              }}>
+            <section style={{ ...sectionStyle, marginBottom: "24px" }}>
+              <div style={formGridStyle}>
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -730,200 +657,254 @@ export default function ResearchPage() {
               )}
 
               {!loading && filteredItems.length === 0 && (
-                <div style={{
-                  background: "#FFFFFF",
-                  borderRadius: "16px",
-                  padding: "35px 20px",
-                  textAlign: "center",
-                  border: "1px solid #EAE8DC",
-                  color: "#85877B"
-                }}>
+                <div
+                  style={{
+                    ...sectionStyle,
+                    padding: "35px 20px",
+                    textAlign: "center",
+                    color: "#85877B",
+                  }}
+                >
                   No items found. Start saving your travel ideas!
                 </div>
               )}
 
-              {!loading && filteredItems.map((item) => (
-                <article key={item.id} style={{
-                  background: "#FFFFFF",
-                  borderRadius: "16px",
-                  padding: "22px",
-                  border: "1px solid #EAE8DC",
-                  marginBottom: "14px"
-                }}>
-                  <div style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                    flexWrap: "wrap",
-                    gap: "12px"
-                  }}>
-                    <div style={{ flex: "1 1 250px" }}>
-                      <div style={{
-                        display: "flex",
-                        gap: "8px",
-                        flexWrap: "wrap",
-                        marginBottom: "10px"
-                      }}>
-                        <span style={tagStyle}>
-                          {item.item_type === "wishlist" ? "Wishlist" : "Research"}
-                        </span>
-                        <span style={tagStyle}>
-                          {formatCategory(item.category)}
-                        </span>
-                        <span style={tagStyle}>
-                          {formatStatus(item.status)}
-                        </span>
-                      </div>
-
-                      <h3 style={{
-                        fontSize: "19px",
-                        margin: "0 0 8px"
-                      }}>
-                        {item.title}
-                      </h3>
-
-                      {item.location && (
-                        <p style={detailStyle}>📍 {item.location}</p>
-                      )}
-
-                      {item.address && (
-                        <p style={detailStyle}>Address: {item.address}</p>
-                      )}
-
-                      {item.estimated_cost !== null && (
-                        <p style={detailStyle}>
-                          Estimated Cost: {item.currency}{" "}
-                          {Number(item.estimated_cost).toLocaleString()}
-                        </p>
-                      )}
-
-                      {item.notes && (
-                        <p style={{
-                          color: "#77796E",
-                          fontSize: "14px",
-                          lineHeight: 1.6,
-                          whiteSpace: "pre-wrap",
-                          marginTop: "12px"
-                        }}>
-                          {item.notes}
-                        </p>
-                      )}
-
-                      <div style={{
-                        display: "flex",
-                        gap: "14px",
-                        flexWrap: "wrap",
-                        marginTop: "14px"
-                      }}>
-                        {item.website_url && (
-                          <a
-                            href={item.website_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            style={linkStyle}
-                          >
-                            Visit Website ↗
-                          </a>
-                        )}
-
-                        {item.google_maps_url && (
-                          <a
-                            href={item.google_maps_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            style={linkStyle}
-                          >
-                            Open Google Maps ↗
-                          </a>
-                        )}
-                      </div>
-                    </div>
-
-                    <div style={{
-                      display: "flex",
-                      gap: "8px",
-                      flexWrap: "wrap"
-                    }}>
-                      <button
-                        onClick={() => openEditForm(item)}
-                        style={smallButtonStyle}
-                      >
-                        Edit
-                      </button>
-
-                      <button
-                        onClick={() => handleDelete(item)}
-                        style={{
-                          ...smallButtonStyle,
-                          color: "#B45353"
-                        }}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-
-                  <div style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                    marginTop: "18px",
-                    paddingTop: "14px",
-                    borderTop: "1px solid #F0EFE8"
-                  }}>
-                    <span style={{
-                      fontSize: "12px",
-                      color: "#85877B"
-                    }}>
-                      Update Status:
-                    </span>
-
-                    <select
-                      value={item.status}
-                      onChange={(e) => updateStatus(item, e.target.value)}
+              {!loading &&
+                filteredItems.map((item) => (
+                  <article
+                    key={item.id}
+                    style={{
+                      ...sectionStyle,
+                      marginBottom: "14px",
+                    }}
+                  >
+                    <div
                       style={{
-                        padding: "7px 10px",
-                        border: "1px solid #DEDCCF",
-                        borderRadius: "8px",
-                        background: "#FFFFFF",
-                        color: "#394333",
-                        fontSize: "12px"
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        flexWrap: "wrap",
+                        gap: "12px",
                       }}
                     >
-                      <option value="saved">Saved</option>
-                      <option value="interested">Interested</option>
-                      <option value="visited">Visited</option>
-                      <option value="completed">Completed</option>
-                    </select>
-                  </div>
-                </article>
-              ))}
+                      <div style={{ flex: "1 1 250px" }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: "8px",
+                            flexWrap: "wrap",
+                            marginBottom: "10px",
+                          }}
+                        >
+                          <span style={tagStyle}>
+                            {item.item_type === "wishlist"
+                              ? "Wishlist"
+                              : "Research"}
+                          </span>
+
+                          <span style={tagStyle}>
+                            {formatCategory(item.category)}
+                          </span>
+
+                          <span style={tagStyle}>
+                            {formatStatus(item.status)}
+                          </span>
+                        </div>
+
+                        <h3
+                          style={{
+                            fontSize: "19px",
+                            margin: "0 0 8px",
+                          }}
+                        >
+                          {item.title}
+                        </h3>
+
+                        {item.location && (
+                          <p style={detailStyle}>📍 {item.location}</p>
+                        )}
+
+                        {item.address && (
+                          <p style={detailStyle}>Address: {item.address}</p>
+                        )}
+
+                        {item.estimated_cost !== null && (
+                          <p style={detailStyle}>
+                            Estimated Cost: {item.currency}{" "}
+                            {Number(item.estimated_cost).toLocaleString()}
+                          </p>
+                        )}
+
+                        {item.notes && (
+                          <p
+                            style={{
+                              color: "#77796E",
+                              fontSize: "14px",
+                              lineHeight: 1.6,
+                              whiteSpace: "pre-wrap",
+                              marginTop: "12px",
+                            }}
+                          >
+                            {item.notes}
+                          </p>
+                        )}
+
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: "14px",
+                            flexWrap: "wrap",
+                            marginTop: "14px",
+                          }}
+                        >
+                          {item.website_url && (
+                            <a
+                              href={item.website_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={linkStyle}
+                            >
+                              Visit Website ↗
+                            </a>
+                          )}
+
+                          {item.google_maps_url && (
+                            <a
+                              href={item.google_maps_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={linkStyle}
+                            >
+                              Open Google Maps ↗
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <button
+                          onClick={() => openEditForm(item)}
+                          style={smallButtonStyle}
+                        >
+                          Edit
+                        </button>
+
+                        <button
+                          onClick={() => handleDelete(item)}
+                          style={{
+                            ...smallButtonStyle,
+                            color: "#B45353",
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "10px",
+                        flexWrap: "wrap",
+                        marginTop: "18px",
+                        paddingTop: "14px",
+                        borderTop: "1px solid #F0EFE8",
+                      }}
+                    >
+                      <span style={{ fontSize: "12px", color: "#85877B" }}>
+                        Update Status:
+                      </span>
+
+                      <select
+                        value={item.status}
+                        onChange={(e) => updateStatus(item, e.target.value)}
+                        style={{
+                          padding: "7px 10px",
+                          border: "1px solid #DEDCCF",
+                          borderRadius: "8px",
+                          background: "#FFFFFF",
+                          color: "#394333",
+                          fontSize: "12px",
+                        }}
+                      >
+                        <option value="saved">Saved</option>
+                        <option value="interested">Interested</option>
+                        <option value="visited">Visited</option>
+                        <option value="completed">Completed</option>
+                      </select>
+                    </div>
+                  </article>
+                ))}
             </section>
           </>
         )}
 
         {message && (
-          <p style={{
-            marginTop: "18px",
-            fontSize: "14px",
-            color: messageType === "success" ? "#527747" : "#B45353"
-          }}>
+          <p
+            style={{
+              marginTop: "18px",
+              fontSize: "14px",
+              color: messageType === "success" ? "#527747" : "#B45353",
+            }}
+          >
             {message}
           </p>
         )}
-
       </div>
     </main>
   );
 }
+
+function SummaryCard({
+  label,
+  number,
+}: {
+  label: string;
+  number: number;
+}) {
+  return (
+    <div
+      style={{
+        background: "#FFFFFF",
+        borderRadius: "16px",
+        padding: "20px",
+        border: "1px solid #EAE8DC",
+      }}
+    >
+      <div style={{ color: "#85877B", fontSize: "13px" }}>{label}</div>
+      <div
+        style={{
+          fontSize: "28px",
+          fontWeight: 700,
+          marginTop: "6px",
+        }}
+      >
+        {number}
+      </div>
+    </div>
+  );
+}
+
+const sectionStyle: React.CSSProperties = {
+  background: "#FFFFFF",
+  borderRadius: "16px",
+  padding: "20px",
+  border: "1px solid #EAE8DC",
+};
 
 const labelStyle: React.CSSProperties = {
   display: "block",
   fontSize: "13px",
   fontWeight: 600,
   marginBottom: "7px",
-  color: "#55594D"
+  color: "#55594D",
 };
 
 const inputStyle: React.CSSProperties = {
@@ -934,7 +915,13 @@ const inputStyle: React.CSSProperties = {
   borderRadius: "9px",
   fontSize: "14px",
   background: "#FFFFFF",
-  color: "#394333"
+  color: "#394333",
+};
+
+const formGridStyle: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+  gap: "15px",
 };
 
 const tagStyle: React.CSSProperties = {
@@ -944,20 +931,20 @@ const tagStyle: React.CSSProperties = {
   padding: "5px 9px",
   borderRadius: "20px",
   fontSize: "11px",
-  fontWeight: 600
+  fontWeight: 600,
 };
 
 const detailStyle: React.CSSProperties = {
   color: "#77796E",
   fontSize: "13px",
-  margin: "5px 0"
+  margin: "5px 0",
 };
 
 const linkStyle: React.CSSProperties = {
   color: "#71845E",
   fontSize: "13px",
   textDecoration: "none",
-  fontWeight: 600
+  fontWeight: 600,
 };
 
 const smallButtonStyle: React.CSSProperties = {
@@ -968,5 +955,24 @@ const smallButtonStyle: React.CSSProperties = {
   color: "#394333",
   fontSize: "12px",
   fontWeight: 600,
-  cursor: "pointer"
+  cursor: "pointer",
+};
+
+const primaryButtonStyle: React.CSSProperties = {
+  padding: "12px 18px",
+  background: "#71845E",
+  color: "#FFFFFF",
+  border: "none",
+  borderRadius: "10px",
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+const secondaryButtonStyle: React.CSSProperties = {
+  padding: "12px 20px",
+  border: "1px solid #DEDCCF",
+  borderRadius: "10px",
+  background: "#FFFFFF",
+  color: "#394333",
+  cursor: "pointer",
 };
