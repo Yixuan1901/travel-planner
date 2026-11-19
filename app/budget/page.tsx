@@ -104,6 +104,9 @@ export default function BudgetPage() {
 
   const [filterCategory, setFilterCategory] = useState("all");
 
+  // Editable exchange rate: MYR for every 1 JPY
+  const [jpyToMyrRate, setJpyToMyrRate] = useState("0.03");
+
   const loadTrips = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -422,18 +425,32 @@ export default function BudgetPage() {
     const totals: Record<string, number> = {};
 
     expenses.forEach((expense) => {
-      const currency = (expense.currency || "JPY").toUpperCase();
+      const currency = validCurrency(expense.currency);
       totals[currency] = (totals[currency] || 0) + Number(expense.amount);
     });
 
     return Object.entries(totals).sort(([a], [b]) => a.localeCompare(b));
   }, [expenses]);
 
+  const myrExpenses =
+    expensesByCurrency.find(([currency]) => currency === "MYR")?.[1] ?? 0;
+
+  const jpyExpenses =
+    expensesByCurrency.find(([currency]) => currency === "JPY")?.[1] ?? 0;
+
+  const exchangeRate = Number(jpyToMyrRate);
+
+  const validExchangeRate =
+    Number.isFinite(exchangeRate) && exchangeRate > 0;
+
+  const combinedTotalMYR =
+    myrExpenses + (validExchangeRate ? jpyExpenses * exchangeRate : 0);
+
   const matchingCurrencySpent = expenses
     .filter(
       (expense) =>
-        expense.currency.toUpperCase() ===
-        (budget?.currency || "JPY").toUpperCase()
+        validCurrency(expense.currency) ===
+        (budget?.currency || "JPY")
     )
     .reduce((total, expense) => total + Number(expense.amount), 0);
 
@@ -790,10 +807,7 @@ export default function BudgetPage() {
                   }}
                 >
                   {budget
-                    ? formatMoney(
-                        matchingCurrencySpent,
-                        budget.currency
-                      )
+                    ? formatMoney(matchingCurrencySpent, budget.currency)
                     : expensesByCurrency.length > 0
                       ? "Multiple currencies"
                       : "—"}
@@ -911,6 +925,7 @@ export default function BudgetPage() {
                     display: "flex",
                     flexWrap: "wrap",
                     gap: "12px 25px",
+                    marginBottom: "20px",
                   }}
                 >
                   {expensesByCurrency.map(([currency, amount]) => (
@@ -928,6 +943,95 @@ export default function BudgetPage() {
                       </strong>
                     </div>
                   ))}
+                </div>
+
+                <div
+                  style={{
+                    background: "#F1F3E9",
+                    borderRadius: "12px",
+                    padding: "16px",
+                  }}
+                >
+                  <label style={labelStyle}>
+                    JPY TO MYR EXCHANGE RATE
+                  </label>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "10px",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span style={{ fontSize: "14px" }}>¥1 = RM</span>
+
+                    <input
+                      type="number"
+                      min="0.0001"
+                      step="0.0001"
+                      value={jpyToMyrRate}
+                      onChange={(e) => setJpyToMyrRate(e.target.value)}
+                      style={{
+                        ...inputStyle,
+                        width: "120px",
+                      }}
+                    />
+                  </div>
+
+                  <p
+                    style={{
+                      fontSize: "11px",
+                      color: "#85877B",
+                      marginBottom: 0,
+                    }}
+                  >
+                    This is a manually adjustable rate, not a live exchange
+                    rate.
+                  </p>
+
+                  <div
+                    style={{
+                      borderTop: "1px solid #DDE2D2",
+                      margin: "15px 0",
+                    }}
+                  />
+
+                  <p
+                    style={{
+                      fontSize: "12px",
+                      color: "#71845E",
+                      margin: 0,
+                      fontWeight: 600,
+                    }}
+                  >
+                    COMBINED TOTAL (MYR)
+                  </p>
+
+                  <h2
+                    style={{
+                      fontSize: "27px",
+                      color: "#536448",
+                      margin: "8px 0 0",
+                    }}
+                  >
+                    {validExchangeRate
+                      ? `RM ${combinedTotalMYR.toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`
+                      : "Please enter a valid exchange rate"}
+                  </h2>
+
+                  <p
+                    style={{
+                      fontSize: "11px",
+                      color: "#85877B",
+                      marginBottom: 0,
+                    }}
+                  >
+                    MYR expenses + (JPY expenses × exchange rate)
+                  </p>
                 </div>
               </section>
             )}
@@ -1241,7 +1345,7 @@ export default function BudgetPage() {
                         >
                           {formatMoney(
                             Number(expense.amount),
-                            expense.currency
+                            validCurrency(expense.currency)
                           )}
                         </strong>
 
