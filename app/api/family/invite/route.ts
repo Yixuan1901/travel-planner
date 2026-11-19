@@ -35,6 +35,7 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
+
     const email =
       typeof body.email === "string"
         ? body.email.trim().toLowerCase()
@@ -70,12 +71,28 @@ export async function POST(request: Request) {
       }
     );
 
-    const { data: existing } = await adminClient
-      .from("family_invitations")
-      .select("id")
-      .eq("email", email)
-      .eq("status", "pending")
-      .limit(1);
+    const { data: existing, error: existingError } =
+      await adminClient
+        .from("family_invitations")
+        .select("id")
+        .eq("email", email)
+        .eq("status", "pending")
+        .limit(1);
+
+    if (existingError) {
+      console.error("Invitation lookup failed:", existingError);
+
+      return NextResponse.json(
+        {
+          error: "Unable to check existing invitations.",
+          databaseError: existingError.message,
+          code: existingError.code,
+          details: existingError.details,
+          hint: existingError.hint,
+        },
+        { status: 500 }
+      );
+    }
 
     if (existing && existing.length > 0) {
       return NextResponse.json(
@@ -107,9 +124,21 @@ export async function POST(request: Request) {
       });
 
     if (recordError) {
+      console.error("Invitation record insert failed:", {
+        email,
+        code: recordError.code,
+        message: recordError.message,
+        details: recordError.details,
+        hint: recordError.hint,
+      });
+
       return NextResponse.json(
         {
-          error: "Invitation was sent, but its record could not be saved. Please check the database.",
+          error: "Invitation email was sent, but the database record could not be saved.",
+          databaseError: recordError.message,
+          code: recordError.code,
+          details: recordError.details,
+          hint: recordError.hint,
         },
         { status: 500 }
       );
@@ -120,9 +149,13 @@ export async function POST(request: Request) {
       message: "Invitation sent successfully.",
     });
 
-  } catch {
+  } catch (error) {
+    console.error("Family invitation API failed:", error);
+
     return NextResponse.json(
-      { error: "Something went wrong. Please try again." },
+      {
+        error: "Something went wrong. Please try again.",
+      },
       { status: 500 }
     );
   }
