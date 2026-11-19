@@ -321,14 +321,14 @@ export default function Home() {
         }
 
         @media (max-width: 768px) {
-          .dashboard-layout {
-            grid-template-columns: minmax(0, 1fr);
-            gap: 18px;
-          }
+  .dashboard-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 
-          .dashboard-sidebar {
-            min-height: auto !important;
-          }
+  .dashboard-sidebar {
+    display: none !important;
+  }
 
           .dashboard-header {
             flex-direction: column;
