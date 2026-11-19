@@ -59,6 +59,14 @@ type ActivityForm = {
   notes: string;
 };
 
+const currencies = [
+  { value: "MYR", label: "MYR – Malaysian Ringgit" },
+  { value: "JPY", label: "JPY – Japanese Yen" },
+];
+
+const validCurrency = (currency: string | null | undefined) =>
+  currency === "MYR" || currency === "JPY" ? currency : "JPY";
+
 const emptyForm: ActivityForm = {
   activity_name: "",
   category: "activity",
@@ -120,7 +128,6 @@ export default function ItineraryPage() {
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [form, setForm] = useState<ActivityForm>(emptyForm);
 
-  // Days are expanded by default.
   const [collapsedDays, setCollapsedDays] = useState<string[]>([]);
 
   const loadItinerary = useCallback(async () => {
@@ -276,7 +283,6 @@ export default function ItineraryPage() {
   }
 
   function toggleDay(dayId: string) {
-    // Do not collapse a day while its activity form is open.
     if (formDayId === dayId) return;
 
     setCollapsedDays((current) =>
@@ -291,7 +297,6 @@ export default function ItineraryPage() {
   }
 
   function collapseAllDays() {
-    // Keep the day containing an open form expanded.
     setCollapsedDays(
       days
         .filter((day) => day.id !== formDayId)
@@ -333,7 +338,7 @@ export default function ItineraryPage() {
       address: item.address ?? "",
       google_maps_url: item.google_maps_url ?? "",
       budget_amount: item.budget_amount?.toString() ?? "",
-      currency: item.currency || "JPY",
+      currency: validCurrency(item.currency),
       notes: item.notes ?? "",
     });
   }
@@ -400,7 +405,7 @@ export default function ItineraryPage() {
       budget_amount: form.budget_amount
         ? Number(form.budget_amount)
         : null,
-      currency: form.currency.trim().toUpperCase() || "JPY",
+      currency: validCurrency(form.currency),
       notes: form.notes.trim() || null,
     };
 
@@ -1269,14 +1274,25 @@ export default function ItineraryPage() {
 
                           <div>
                             <label style={labelStyle}>Currency</label>
-                            <input
+                            <select
                               style={inputStyle}
                               value={form.currency}
                               onChange={(e) =>
-                                setForm({ ...form, currency: e.target.value })
+                                setForm({
+                                  ...form,
+                                  currency: e.target.value,
+                                })
                               }
-                              placeholder="JPY"
-                            />
+                            >
+                              {currencies.map((currency) => (
+                                <option
+                                  key={currency.value}
+                                  value={currency.value}
+                                >
+                                  {currency.label}
+                                </option>
+                              ))}
+                            </select>
                           </div>
                         </div>
 
