@@ -288,11 +288,6 @@ export default function Home() {
       title: "Family Members",
       subtitle: "Our travel team",
     },
-    {
-      icon: "📚",
-      title: "Travel Archive",
-      subtitle: "Our past adventures",
-    },
   ];
 
   const sidebarLinks = [
@@ -303,7 +298,6 @@ export default function Home() {
     ["🧳", "Packing List"],
     ["🔖", "Research"],
     ["👨‍👩‍👧‍👦", "Family"],
-    ["📚", "Travel Archive"],
   ];
 
   const navigateTo = (destination: string) => {
@@ -326,7 +320,6 @@ export default function Home() {
       Research: "/research",
       "Family Members": "/family",
       Family: "/family",
-      "Travel Archive": "/archive",
     };
 
     return destinations[title] ?? "";
@@ -353,7 +346,6 @@ export default function Home() {
         background: "#FFFDF6",
         color: "#49483F",
         padding: "28px",
-        fontFamily: "Arial, sans-serif",
       }}
     >
       <div
