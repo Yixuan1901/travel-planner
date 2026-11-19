@@ -44,6 +44,7 @@ export default function Home() {
 
   const [packingHref, setPackingHref] = useState("");
   const [loading, setLoading] = useState(true);
+  const [showBackToTop, setShowBackToTop] = useState(false);
 
   const today = new Date();
   const todayString = [
@@ -213,6 +214,21 @@ export default function Home() {
     loadDashboard();
   }, [supabase, todayString]);
 
+  // Back to Top: show after scrolling down 300px.
+  useEffect(() => {
+    const handleScroll = () => {
+      setShowBackToTop(window.scrollY > 300);
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+
+    handleScroll();
+
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+    };
+  }, []);
+
   const packingProgress =
     packingTotal > 0
       ? Math.round((packingDone / packingTotal) * 100)
@@ -244,13 +260,41 @@ export default function Home() {
     })}`;
 
   const quickLinks: QuickLink[] = [
-    { icon: "✈️", title: "My Trips", subtitle: "Manage our family trips" },
-    { icon: "🗓️", title: "My Itinerary", subtitle: "Daily travel plans" },
-    { icon: "💰", title: "Budget Tracker", subtitle: "Manage my expenses" },
-    { icon: "🧳", title: "Packing List", subtitle: "My packing checklist" },
-    { icon: "📍", title: "Travel Map", subtitle: "Places to explore" },
-    { icon: "🔖", title: "Research & Wishlist", subtitle: "My saved places and ideas" },
-    { icon: "👨‍👩‍👧‍👦", title: "Family Members", subtitle: "Our travel team" },
+    {
+      icon: "✈️",
+      title: "My Trips",
+      subtitle: "Manage our family trips",
+    },
+    {
+      icon: "🗓️",
+      title: "My Itinerary",
+      subtitle: "Daily travel plans",
+    },
+    {
+      icon: "💰",
+      title: "Budget Tracker",
+      subtitle: "Manage my expenses",
+    },
+    {
+      icon: "🧳",
+      title: "Packing List",
+      subtitle: "My packing checklist",
+    },
+    {
+      icon: "📍",
+      title: "Travel Map",
+      subtitle: "Places to explore",
+    },
+    {
+      icon: "🔖",
+      title: "Research & Wishlist",
+      subtitle: "My saved places and ideas",
+    },
+    {
+      icon: "👨‍👩‍👧‍👦",
+      title: "Family Members",
+      subtitle: "Our travel team",
+    },
   ];
 
   const sidebarLinks = [
@@ -272,7 +316,9 @@ export default function Home() {
   const getDestination = (title: string): string => {
     const destinations: Record<string, string> = {
       "My Trips": "/trips",
-      "My Itinerary": trip ? `/trips/${trip.id}/itinerary` : "",
+      "My Itinerary": trip
+        ? `/trips/${trip.id}/itinerary`
+        : "",
       "Budget Tracker": "/budget",
       Budget: "/budget",
       "Packing List": packingHref,
@@ -320,15 +366,19 @@ export default function Home() {
           margin-bottom: 28px;
         }
 
-        @media (max-width: 768px) {
-  .dashboard-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
+        .back-to-top {
+          display: none;
+        }
 
-  .dashboard-sidebar {
-    display: none !important;
-  }
+        @media (max-width: 768px) {
+          .dashboard-layout {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0;
+          }
+
+          .dashboard-sidebar {
+            display: none !important;
+          }
 
           .dashboard-header {
             flex-direction: column;
@@ -349,6 +399,31 @@ export default function Home() {
           .dashboard-main {
             width: 100%;
             min-width: 0;
+          }
+
+          .back-to-top {
+            display: flex;
+            position: fixed;
+            right: 20px;
+            bottom: 24px;
+            width: 46px;
+            height: 46px;
+            align-items: center;
+            justify-content: center;
+            border: none;
+            border-radius: 50%;
+            background: #71845E;
+            color: #FFFFFF;
+            font-size: 25px;
+            font-weight: 800;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            cursor: pointer;
+            z-index: 999;
+            transition: transform 0.2s, background 0.2s;
+          }
+
+          .back-to-top:active {
+            transform: scale(0.92);
           }
         }
 
@@ -398,7 +473,13 @@ export default function Home() {
               Travel World
             </div>
 
-            <p style={{ fontSize: "11px", color: "#999487", marginTop: "8px" }}>
+            <p
+              style={{
+                fontSize: "11px",
+                color: "#999487",
+                marginTop: "8px",
+              }}
+            >
               OUR FAMILY TRAVEL HUB
             </p>
 
@@ -410,7 +491,13 @@ export default function Home() {
               }}
             />
 
-            <p style={{ fontSize: "11px", color: "#999487", fontWeight: 800 }}>
+            <p
+              style={{
+                fontSize: "11px",
+                color: "#999487",
+                fontWeight: 800,
+              }}
+            >
               MAIN MENU
             </p>
 
@@ -463,6 +550,7 @@ export default function Home() {
               }}
             >
               <div style={{ fontSize: "25px" }}>🌿</div>
+
               <p
                 style={{
                   fontSize: "12px",
@@ -475,7 +563,14 @@ export default function Home() {
                 <br />
                 not things.
               </p>
-              <p style={{ fontSize: "10px", color: "#999487", margin: 0 }}>
+
+              <p
+                style={{
+                  fontSize: "10px",
+                  color: "#999487",
+                  margin: 0,
+                }}
+              >
                 Every journey is a little story.
               </p>
             </div>
@@ -554,9 +649,11 @@ export default function Home() {
                 <h2 style={{ color: "#64764F", marginTop: 0 }}>
                   No trips yet 🌱
                 </h2>
+
                 <p style={{ color: "#999487", fontSize: "13px" }}>
                   Create or join a trip to start planning your next adventure.
                 </p>
+
                 <button
                   onClick={() => navigateTo("/trips")}
                   style={primaryButtonStyle}
@@ -578,11 +675,23 @@ export default function Home() {
                     overflow: "hidden",
                   }}
                 >
-                  <div style={{ fontSize: "12px", color: "#64764F", fontWeight: 800 }}>
+                  <div
+                    style={{
+                      fontSize: "12px",
+                      color: "#64764F",
+                      fontWeight: 800,
+                    }}
+                  >
                     ✨ NEXT ADVENTURE
                   </div>
 
-                  <h2 style={{ fontSize: "27px", color: "#536747", margin: "10px 0 5px" }}>
+                  <h2
+                    style={{
+                      fontSize: "27px",
+                      color: "#536747",
+                      margin: "10px 0 5px",
+                    }}
+                  >
                     {trip.name}
                   </h2>
 
@@ -639,7 +748,10 @@ export default function Home() {
 
                   <button
                     onClick={() => navigateTo(`/trips/${trip.id}/itinerary`)}
-                    style={{ ...primaryButtonStyle, marginTop: "22px" }}
+                    style={{
+                      ...primaryButtonStyle,
+                      marginTop: "22px",
+                    }}
                   >
                     View Itinerary →
                   </button>
@@ -653,7 +765,12 @@ export default function Home() {
                     marginBottom: "28px",
                   }}
                 >
-                  <SummaryCard icon="✈️" number="1" label="Selected Trip" />
+                  <SummaryCard
+                    icon="✈️"
+                    number="1"
+                    label="Selected Trip"
+                  />
+
                   <SummaryCard
                     icon="📍"
                     number={
@@ -663,11 +780,13 @@ export default function Home() {
                     }
                     label="Destination"
                   />
+
                   <SummaryCard
                     icon="👨‍👩‍👧‍👦"
                     number={String(trip.traveller_count ?? "—")}
                     label="Travellers"
                   />
+
                   <SummaryCard
                     icon="🧳"
                     number={`${packingProgress}%`}
@@ -686,9 +805,20 @@ export default function Home() {
                   <div style={infoCardStyle}>
                     <div style={{ fontSize: "22px" }}>💰</div>
                     <h3 style={cardHeadingStyle}>My Budget</h3>
-                    <div style={{ fontSize: "19px", fontWeight: 800, color: "#64764F", marginTop: "12px" }}>
-                      {totalBudget === null ? "Not set" : formatMoney(totalBudget, budgetCurrency)}
+
+                    <div
+                      style={{
+                        fontSize: "19px",
+                        fontWeight: 800,
+                        color: "#64764F",
+                        marginTop: "12px",
+                      }}
+                    >
+                      {totalBudget === null
+                        ? "Not set"
+                        : formatMoney(totalBudget, budgetCurrency)}
                     </div>
+
                     <p style={mutedTextStyle}>
                       Spent: {formatMoney(spentInBudgetCurrency, budgetCurrency)}
                     </p>
@@ -698,7 +828,14 @@ export default function Home() {
                         <div
                           style={{
                             height: "100%",
-                            width: `${totalBudget > 0 ? Math.min(100, (spentInBudgetCurrency / totalBudget) * 100) : 0}%`,
+                            width: `${
+                              totalBudget > 0
+                                ? Math.min(
+                                    100,
+                                    (spentInBudgetCurrency / totalBudget) * 100
+                                  )
+                                : 0
+                            }%`,
                             background: "#D6A85F",
                             borderRadius: "20px",
                           }}
@@ -706,7 +843,10 @@ export default function Home() {
                       </div>
                     )}
 
-                    <button onClick={() => navigateTo("/budget")} style={textButtonStyle}>
+                    <button
+                      onClick={() => navigateTo("/budget")}
+                      style={textButtonStyle}
+                    >
                       View Budget →
                     </button>
                   </div>
@@ -714,12 +854,24 @@ export default function Home() {
                   <div style={infoCardStyle}>
                     <div style={{ fontSize: "22px" }}>🧳</div>
                     <h3 style={cardHeadingStyle}>My Packing List</h3>
-                    <div style={{ fontSize: "19px", fontWeight: 800, color: "#64764F", marginTop: "12px" }}>
+
+                    <div
+                      style={{
+                        fontSize: "19px",
+                        fontWeight: 800,
+                        color: "#64764F",
+                        marginTop: "12px",
+                      }}
+                    >
                       {packingDone} / {packingTotal} packed
                     </div>
+
                     <p style={mutedTextStyle}>
-                      {packingTotal === 0 ? "Your personal list is empty." : `${packingProgress}% completed`}
+                      {packingTotal === 0
+                        ? "Your personal list is empty."
+                        : `${packingProgress}% completed`}
                     </p>
+
                     <div style={progressTrackStyle}>
                       <div
                         style={{
@@ -730,7 +882,11 @@ export default function Home() {
                         }}
                       />
                     </div>
-                    <button onClick={() => navigateTo(packingHref)} style={textButtonStyle}>
+
+                    <button
+                      onClick={() => navigateTo(packingHref)}
+                      style={textButtonStyle}
+                    >
                       View Packing List →
                     </button>
                   </div>
@@ -738,17 +894,29 @@ export default function Home() {
                   <div style={infoCardStyle}>
                     <div style={{ fontSize: "22px" }}>🔖</div>
                     <h3 style={cardHeadingStyle}>Research & Wishlist</h3>
-                    <div style={{ display: "flex", gap: "18px", marginTop: "12px" }}>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "18px",
+                        marginTop: "12px",
+                      }}
+                    >
                       <div>
                         <div style={metricNumberStyle}>{researchCount}</div>
                         <div style={mutedTextStyle}>Research</div>
                       </div>
+
                       <div>
                         <div style={metricNumberStyle}>{wishlistCount}</div>
                         <div style={mutedTextStyle}>Wishlist</div>
                       </div>
                     </div>
-                    <button onClick={() => navigateTo("/research")} style={textButtonStyle}>
+
+                    <button
+                      onClick={() => navigateTo("/research")}
+                      style={textButtonStyle}
+                    >
                       View Saved Items →
                     </button>
                   </div>
@@ -760,6 +928,7 @@ export default function Home() {
               <h2 style={{ fontSize: "18px", color: "#64764F" }}>
                 Quick Access 🌼
               </h2>
+
               <p style={{ fontSize: "12px", color: "#999487" }}>
                 Everything we need for our next adventure.
               </p>
@@ -781,7 +950,10 @@ export default function Home() {
                       role="link"
                       tabIndex={ready ? 0 : -1}
                       onKeyDown={(event) => {
-                        if (ready && (event.key === "Enter" || event.key === " ")) {
+                        if (
+                          ready &&
+                          (event.key === "Enter" || event.key === " ")
+                        ) {
                           event.preventDefault();
                           handleQuickLink(item.title);
                         }
@@ -808,10 +980,25 @@ export default function Home() {
                       }}
                     >
                       <div style={{ fontSize: "25px" }}>{item.icon}</div>
-                      <div style={{ fontSize: "14px", fontWeight: 800, color: "#64764F", marginTop: "10px" }}>
+
+                      <div
+                        style={{
+                          fontSize: "14px",
+                          fontWeight: 800,
+                          color: "#64764F",
+                          marginTop: "10px",
+                        }}
+                      >
                         {item.title}
                       </div>
-                      <div style={{ fontSize: "11px", color: "#999487", marginTop: "4px" }}>
+
+                      <div
+                        style={{
+                          fontSize: "11px",
+                          color: "#999487",
+                          marginTop: "4px",
+                        }}
+                      >
                         {item.subtitle}
                       </div>
                     </div>
@@ -829,12 +1016,26 @@ export default function Home() {
                   marginBottom: "24px",
                 }}
               >
-                <h2 style={{ fontSize: "17px", color: "#64764F", margin: "0 0 6px" }}>
+                <h2
+                  style={{
+                    fontSize: "17px",
+                    color: "#64764F",
+                    margin: "0 0 6px",
+                  }}
+                >
                   {trip.name} Preparation 🌱
                 </h2>
-                <p style={{ fontSize: "12px", color: "#999487", marginTop: 0 }}>
+
+                <p
+                  style={{
+                    fontSize: "12px",
+                    color: "#999487",
+                    marginTop: 0,
+                  }}
+                >
                   Your personal packing progress.
                 </p>
+
                 <div style={progressTrackStyle}>
                   <div
                     style={{
@@ -845,6 +1046,7 @@ export default function Home() {
                     }}
                   />
                 </div>
+
                 <div
                   style={{
                     display: "flex",
@@ -872,6 +1074,22 @@ export default function Home() {
             </footer>
           </section>
         </div>
+
+        {showBackToTop && (
+          <button
+            className="back-to-top"
+            onClick={() =>
+              window.scrollTo({
+                top: 0,
+                behavior: "smooth",
+              })
+            }
+            aria-label="Back to top"
+            title="Back to top"
+          >
+            ↑
+          </button>
+        )}
       </main>
     </>
   );
@@ -896,10 +1114,21 @@ function SummaryCard({
       }}
     >
       <div style={{ fontSize: "22px" }}>{icon}</div>
-      <div style={{ fontSize: "25px", fontWeight: 800, color: "#64764F", marginTop: "8px" }}>
+
+      <div
+        style={{
+          fontSize: "25px",
+          fontWeight: 800,
+          color: "#64764F",
+          marginTop: "8px",
+        }}
+      >
         {number}
       </div>
-      <div style={{ fontSize: "12px", color: "#999487" }}>{label}</div>
+
+      <div style={{ fontSize: "12px", color: "#999487" }}>
+        {label}
+      </div>
     </div>
   );
 }
