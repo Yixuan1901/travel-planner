@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -58,6 +59,16 @@ type ActivityForm = {
   notes: string;
 };
 
+type WeatherData = {
+  unavailable?: boolean;
+  error?: boolean;
+  city?: string;
+  code?: number;
+  max?: number | null;
+  min?: number | null;
+  rain?: number | null;
+};
+
 const currencies = [
   { value: "MYR", label: "MYR – Malaysian Ringgit" },
   { value: "JPY", label: "JPY – Japanese Yen" },
@@ -109,6 +120,300 @@ const categories = [
   { value: "activity", label: "🎡 Activity" },
   { value: "other", label: "📌 Other" },
 ];
+
+// -----------------------------------------------------
+// DAILY WEATHER
+// Uses the free Open-Meteo API. No API key required.
+// Forecasts are available only within the API forecast
+// window. Dates further away show a helpful message.
+// -----------------------------------------------------
+
+function getWeatherDescription(code: number): {
+  icon: string;
+  description: string;
+} {
+  if (code === 0) return { icon: "☀️", description: "Clear sky" };
+  if (code === 1) return { icon: "🌤️", description: "Mainly clear" };
+  if (code === 2) return { icon: "⛅", description: "Partly cloudy" };
+  if (code === 3) return { icon: "☁️", description: "Overcast" };
+
+  if ([45, 48].includes(code)) {
+    return { icon: "🌫️", description: "Fog" };
+  }
+
+  if ([51, 53, 55, 56, 57].includes(code)) {
+    return { icon: "🌦️", description: "Drizzle" };
+  }
+
+  if ([61, 63, 65, 66, 67, 80, 81, 82].includes(code)) {
+    return { icon: "🌧️", description: "Rain" };
+  }
+
+  if ([71, 73, 75, 77, 85, 86].includes(code)) {
+    return { icon: "❄️", description: "Snow" };
+  }
+
+  if ([95, 96, 99].includes(code)) {
+    return { icon: "⛈️", description: "Thunderstorm" };
+  }
+
+  return { icon: "🌤️", description: "Weather forecast" };
+}
+
+function getCityName(location: string) {
+  return location
+    .split(/[→,;]/)[0]
+    .trim()
+    .replace(/\s+(Japan|日本)$/i, "")
+    .trim();
+}
+
+function WeatherCard({
+  location,
+  date,
+}: {
+  location: string;
+  date: string;
+}) {
+  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [loadingWeather, setLoadingWeather] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadWeather() {
+      setLoadingWeather(true);
+      setWeather(null);
+
+      if (!location.trim() || !date) {
+        setWeather({ unavailable: true });
+        setLoadingWeather(false);
+        return;
+      }
+
+      try {
+        const city = getCityName(location);
+
+        const geoParams = new URLSearchParams({
+          name: city,
+          count: "1",
+          language: "en",
+          format: "json",
+        });
+
+        const geoResponse = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?${geoParams}`
+        );
+
+        if (!geoResponse.ok) {
+          throw new Error("Unable to find location");
+        }
+
+        const geoData = await geoResponse.json();
+        const place = geoData.results?.[0];
+
+        if (!place) {
+          throw new Error("Location not found");
+        }
+
+        // Compare the itinerary date with today's date in Japan.
+        const japanDate = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Tokyo",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date());
+
+        const targetTime = new Date(`${date}T00:00:00Z`).getTime();
+        const todayTime = new Date(`${japanDate}T00:00:00Z`).getTime();
+        const daysAhead = Math.round(
+          (targetTime - todayTime) / 86400000
+        );
+
+        // Open-Meteo forecast is limited to approximately 16 days.
+        if (daysAhead < 0 || daysAhead > 15) {
+          if (!cancelled) {
+            setWeather({ unavailable: true });
+          }
+          return;
+        }
+
+        const weatherParams = new URLSearchParams({
+          latitude: String(place.latitude),
+          longitude: String(place.longitude),
+          daily:
+            "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+          timezone: "Asia/Tokyo",
+          start_date: date,
+          end_date: date,
+        });
+
+        const weatherResponse = await fetch(
+          `https://api.open-meteo.com/v1/forecast?${weatherParams}`
+        );
+
+        if (!weatherResponse.ok) {
+          throw new Error("Weather forecast unavailable");
+        }
+
+        const data = await weatherResponse.json();
+
+        if (!cancelled && data.daily?.time?.length) {
+          setWeather({
+            city: place.name,
+            code: data.daily.weather_code?.[0],
+            max: data.daily.temperature_2m_max?.[0] ?? null,
+            min: data.daily.temperature_2m_min?.[0] ?? null,
+            rain:
+              data.daily.precipitation_probability_max?.[0] ?? null,
+          });
+        } else if (!cancelled) {
+          setWeather({ unavailable: true });
+        }
+      } catch {
+        if (!cancelled) {
+          setWeather({ error: true });
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingWeather(false);
+        }
+      }
+    }
+
+    loadWeather();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [location, date]);
+
+  return (
+    <div
+      style={{
+        marginTop: "14px",
+        padding: "14px 16px",
+        background: "#F5F7F0",
+        border: "1px solid #E5EBDD",
+        borderRadius: "11px",
+      }}
+    >
+      <div
+        style={{
+          fontSize: "11px",
+          fontWeight: 700,
+          color: "#71845E",
+          letterSpacing: "1px",
+          marginBottom: "9px",
+        }}
+      >
+        🌤️ DAILY WEATHER
+      </div>
+
+      {loadingWeather ? (
+        <p
+          style={{
+            margin: 0,
+            fontSize: "12px",
+            color: "#85877B",
+          }}
+        >
+          Checking weather forecast...
+        </p>
+      ) : weather?.unavailable ? (
+        <p
+          style={{
+            margin: 0,
+            fontSize: "12px",
+            color: "#85877B",
+            lineHeight: 1.6,
+          }}
+        >
+          Weather forecast will be available closer to your travel date.
+        </p>
+      ) : weather?.error ? (
+        <p
+          style={{
+            margin: 0,
+            fontSize: "12px",
+            color: "#85877B",
+          }}
+        >
+          Unable to load weather. Please try again later.
+        </p>
+      ) : weather && weather.code !== undefined ? (
+        <>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "13px",
+              flexWrap: "wrap",
+            }}
+          >
+            <span style={{ fontSize: "32px" }}>
+              {getWeatherDescription(weather.code).icon}
+            </span>
+
+            <div style={{ flex: 1, minWidth: "130px" }}>
+              <div
+                style={{
+                  fontSize: "14px",
+                  fontWeight: 700,
+                  color: "#394333",
+                  marginBottom: "5px",
+                }}
+              >
+                {weather.city} ·{" "}
+                {getWeatherDescription(weather.code).description}
+              </div>
+
+              <div
+                style={{
+                  fontSize: "13px",
+                  color: "#71845E",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "5px 14px",
+                }}
+              >
+                <span>
+                  ↑ {weather.max ?? "—"}°C
+                </span>
+                <span>
+                  ↓ {weather.min ?? "—"}°C
+                </span>
+                <span>
+                  ☔ {weather.rain ?? "—"}% rain
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <p
+            style={{
+              fontSize: "10px",
+              color: "#A0A08E",
+              margin: "10px 0 0",
+            }}
+          >
+            Weather forecast by Open-Meteo
+          </p>
+        </>
+      ) : (
+        <p
+          style={{
+            margin: 0,
+            fontSize: "12px",
+            color: "#85877B",
+          }}
+        >
+          Weather information is not available.
+        </p>
+      )}
+    </div>
+  );
+}
 
 export default function ItineraryPage() {
   const params = useParams<{ tripId: string }>();
@@ -773,6 +1078,12 @@ export default function ItineraryPage() {
               const dailyBudget = getDailyBudget(dayItems);
               const isCollapsed = collapsedDays.includes(day.id);
 
+              const weatherLocation =
+                day.location ||
+                dayItems.find((item) => item.location)?.location ||
+                trip?.destination ||
+                "";
+
               return (
                 <section key={day.id} style={cardStyle}>
                   <div
@@ -834,6 +1145,11 @@ export default function ItineraryPage() {
                       📍 {day.location}
                     </p>
                   )}
+
+                  <WeatherCard
+                    location={weatherLocation}
+                    date={day.day_date}
+                  />
 
                   {day.notes && (
                     <p style={{ fontSize: "13px", color: "#85877B" }}>
