@@ -8,6 +8,8 @@ import { createClient } from "../../../../utils/supabase/client";
 type Trip = {
   name: string;
   destination: string | null;
+  start_date: string;
+  end_date: string;
 };
 
 type ItineraryDay = {
@@ -122,10 +124,70 @@ const categories = [
 ];
 
 // -----------------------------------------------------
+// AUTOMATIC ITINERARY DAY CREATION
+// Creates missing days based on trip start_date/end_date.
+// Existing days and activities are never deleted.
+// -----------------------------------------------------
+
+function getDateString(date: Date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function getDayNumber(startDate: string, currentDate: string) {
+  const start = new Date(`${startDate}T00:00:00Z`);
+  const current = new Date(`${currentDate}T00:00:00Z`);
+
+  return Math.floor(
+    (current.getTime() - start.getTime()) / 86400000
+  ) + 1;
+}
+
+function getMissingItineraryDates(
+  startDate: string,
+  endDate: string,
+  existingDays: ItineraryDay[]
+) {
+  const start = new Date(`${startDate}T00:00:00Z`);
+  const end = new Date(`${endDate}T00:00:00Z`);
+
+  if (
+    Number.isNaN(start.getTime()) ||
+    Number.isNaN(end.getTime()) ||
+    end < start
+  ) {
+    return [];
+  }
+
+  const existingDates = new Set(
+    existingDays.map((day) => day.day_date)
+  );
+
+  const missing: {
+    day_number: number;
+    day_date: string;
+  }[] = [];
+
+  const current = new Date(start);
+
+  while (current <= end && missing.length < 366) {
+    const dateString = getDateString(current);
+
+    if (!existingDates.has(dateString)) {
+      missing.push({
+        day_number: getDayNumber(startDate, dateString),
+        day_date: dateString,
+      });
+    }
+
+    current.setUTCDate(current.getUTCDate() + 1);
+  }
+
+  return missing;
+}
+
+// -----------------------------------------------------
 // DAILY WEATHER
-// Uses the free Open-Meteo API. No API key required.
-// Forecasts are available only within the API forecast
-// window. Dates further away show a helpful message.
+// Uses free Open-Meteo API. No API key required.
 // -----------------------------------------------------
 
 function getWeatherDescription(code: number): {
@@ -216,7 +278,6 @@ function WeatherCard({
           throw new Error("Location not found");
         }
 
-        // Compare the itinerary date with today's date in Japan.
         const japanDate = new Intl.DateTimeFormat("en-CA", {
           timeZone: "Asia/Tokyo",
           year: "numeric",
@@ -226,11 +287,11 @@ function WeatherCard({
 
         const targetTime = new Date(`${date}T00:00:00Z`).getTime();
         const todayTime = new Date(`${japanDate}T00:00:00Z`).getTime();
+
         const daysAhead = Math.round(
           (targetTime - todayTime) / 86400000
         );
 
-        // Open-Meteo forecast is limited to approximately 16 days.
         if (daysAhead < 0 || daysAhead > 15) {
           if (!cancelled) {
             setWeather({ unavailable: true });
@@ -311,13 +372,7 @@ function WeatherCard({
       </div>
 
       {loadingWeather ? (
-        <p
-          style={{
-            margin: 0,
-            fontSize: "12px",
-            color: "#85877B",
-          }}
-        >
+        <p style={{ margin: 0, fontSize: "12px", color: "#85877B" }}>
           Checking weather forecast...
         </p>
       ) : weather?.unavailable ? (
@@ -332,13 +387,7 @@ function WeatherCard({
           Weather forecast will be available closer to your travel date.
         </p>
       ) : weather?.error ? (
-        <p
-          style={{
-            margin: 0,
-            fontSize: "12px",
-            color: "#85877B",
-          }}
-        >
+        <p style={{ margin: 0, fontSize: "12px", color: "#85877B" }}>
           Unable to load weather. Please try again later.
         </p>
       ) : weather && weather.code !== undefined ? (
@@ -377,15 +426,9 @@ function WeatherCard({
                   gap: "5px 14px",
                 }}
               >
-                <span>
-                  ↑ {weather.max ?? "—"}°C
-                </span>
-                <span>
-                  ↓ {weather.min ?? "—"}°C
-                </span>
-                <span>
-                  ☔ {weather.rain ?? "—"}% rain
-                </span>
+                <span>↑ {weather.max ?? "—"}°C</span>
+                <span>↓ {weather.min ?? "—"}°C</span>
+                <span>☔ {weather.rain ?? "—"}% rain</span>
               </div>
             </div>
           </div>
@@ -401,13 +444,7 @@ function WeatherCard({
           </p>
         </>
       ) : (
-        <p
-          style={{
-            margin: 0,
-            fontSize: "12px",
-            color: "#85877B",
-          }}
-        >
+        <p style={{ margin: 0, fontSize: "12px", color: "#85877B" }}>
           Weather information is not available.
         </p>
       )}
@@ -466,11 +503,12 @@ export default function ItineraryPage() {
       return;
     }
 
-    setIsAdmin(profileData.role === "admin");
+    const admin = profileData.role === "admin";
+    setIsAdmin(admin);
 
     const { data: tripData, error: tripError } = await supabase
       .from("trips")
-      .select("name, destination")
+      .select("name, destination, start_date, end_date")
       .eq("id", tripId)
       .single();
 
@@ -494,7 +532,59 @@ export default function ItineraryPage() {
       return;
     }
 
-    const loadedDays = dayData ?? [];
+    let loadedDays = dayData ?? [];
+
+    // Admin automatically creates any missing days.
+    if (
+      admin &&
+      tripData.start_date &&
+      tripData.end_date
+    ) {
+      const missingDays = getMissingItineraryDates(
+        tripData.start_date,
+        tripData.end_date,
+        loadedDays
+      );
+
+      if (missingDays.length > 0) {
+        const rowsToInsert = missingDays.map((day) => ({
+          trip_id: tripId,
+          day_number: day.day_number,
+          day_date: day.day_date,
+          title: null,
+          location: null,
+          notes: null,
+        }));
+
+        const { error: insertError } = await supabase
+          .from("itinerary_days")
+          .insert(rowsToInsert);
+
+        if (insertError) {
+          setError(
+            `Unable to create itinerary days: ${insertError.message}`
+          );
+          setLoading(false);
+          return;
+        }
+
+        const { data: refreshedDays, error: refreshError } =
+          await supabase
+            .from("itinerary_days")
+            .select("id, day_number, day_date, title, location, notes")
+            .eq("trip_id", tripId)
+            .order("day_number", { ascending: true });
+
+        if (refreshError) {
+          setError(refreshError.message);
+          setLoading(false);
+          return;
+        }
+
+        loadedDays = refreshedDays ?? [];
+      }
+    }
+
     setDays(loadedDays);
 
     if (loadedDays.length === 0) {
@@ -522,7 +612,17 @@ export default function ItineraryPage() {
   }, [tripId, supabase]);
 
   useEffect(() => {
-    if (tripId) loadItinerary();
+    if (tripId) {
+      setTrip(null);
+      setDays([]);
+      setItems([]);
+      setFormDayId(null);
+      setEditingItemId(null);
+      setForm(emptyForm);
+      setCollapsedDays([]);
+      setLoading(true);
+      loadItinerary();
+    }
   }, [tripId, loadItinerary]);
 
   function formatDate(date: string) {
@@ -563,8 +663,6 @@ export default function ItineraryPage() {
     };
   }
 
-  // Keep the positions of untimed activities, but always sort timed
-  // activities chronologically within the timed positions.
   function sortActivities(dayItems: ItineraryItem[]) {
     const ordered = [...dayItems].sort(
       (a, b) => a.sort_order - b.sort_order
@@ -669,8 +767,6 @@ export default function ItineraryPage() {
     setForm(emptyForm);
   }
 
-  // Reorder one untimed activity and save the new order.
-  // Timed activities are placed back into chronological order afterwards.
   async function saveReorderedDay(
     dayId: string,
     proposedItems: ItineraryItem[]
@@ -1043,7 +1139,9 @@ export default function ItineraryPage() {
         {loading ? (
           <p>Loading your itinerary...</p>
         ) : days.length === 0 ? (
-          <div style={cardStyle}>No itinerary days have been added yet.</div>
+          <div style={cardStyle}>
+            No itinerary days have been added yet.
+          </div>
         ) : (
           <>
             <div
