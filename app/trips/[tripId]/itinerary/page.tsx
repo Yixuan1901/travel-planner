@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -127,8 +126,15 @@ export default function ItineraryPage() {
   const [formDayId, setFormDayId] = useState<string | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [form, setForm] = useState<ActivityForm>(emptyForm);
-
   const [collapsedDays, setCollapsedDays] = useState<string[]>([]);
+
+  // Drag-and-drop state
+  const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    itemId: string;
+    position: "before" | "after";
+  } | null>(null);
+  const [reordering, setReordering] = useState(false);
 
   const loadItinerary = useCallback(async () => {
     setLoading(true);
@@ -252,14 +258,25 @@ export default function ItineraryPage() {
     };
   }
 
+  // Keep the positions of untimed activities, but always sort timed
+  // activities chronologically within the timed positions.
   function sortActivities(dayItems: ItineraryItem[]) {
-    return [...dayItems].sort((a, b) => {
-      if (!a.start_time && !b.start_time) {
-        return a.sort_order - b.sort_order;
-      }
-      if (!a.start_time) return 1;
-      if (!b.start_time) return -1;
-      return a.start_time.localeCompare(b.start_time);
+    const ordered = [...dayItems].sort(
+      (a, b) => a.sort_order - b.sort_order
+    );
+
+    const timedItems = ordered
+      .filter((item) => item.start_time)
+      .sort((a, b) => {
+        const timeCompare = a.start_time!.localeCompare(b.start_time!);
+        return timeCompare || a.sort_order - b.sort_order;
+      });
+
+    let timedIndex = 0;
+
+    return ordered.map((item) => {
+      if (!item.start_time) return item;
+      return timedItems[timedIndex++];
     });
   }
 
@@ -298,9 +315,7 @@ export default function ItineraryPage() {
 
   function collapseAllDays() {
     setCollapsedDays(
-      days
-        .filter((day) => day.id !== formDayId)
-        .map((day) => day.id)
+      days.filter((day) => day.id !== formDayId).map((day) => day.id)
     );
   }
 
@@ -347,6 +362,152 @@ export default function ItineraryPage() {
     setFormDayId(null);
     setEditingItemId(null);
     setForm(emptyForm);
+  }
+
+  // Reorder one untimed activity and save the new order.
+  // Timed activities are placed back into chronological order afterwards.
+  async function saveReorderedDay(
+    dayId: string,
+    proposedItems: ItineraryItem[]
+  ) {
+    if (!isAdmin || reordering) return;
+
+    const timedItems = proposedItems
+      .filter((item) => item.start_time)
+      .sort((a, b) => {
+        const timeCompare = a.start_time!.localeCompare(b.start_time!);
+        return timeCompare || a.sort_order - b.sort_order;
+      });
+
+    let timedIndex = 0;
+
+    const finalOrder = proposedItems.map((item) => {
+      if (!item.start_time) return item;
+      return timedItems[timedIndex++];
+    });
+
+    const previousItems = items;
+
+    const updatedItems = finalOrder.map((item, index) => ({
+      ...item,
+      sort_order: index + 1,
+    }));
+
+    setItems((current) => [
+      ...current.filter((item) => item.day_id !== dayId),
+      ...updatedItems,
+    ]);
+
+    setReordering(true);
+    setError("");
+
+    const results = await Promise.all(
+      updatedItems.map((item) =>
+        supabase
+          .from("itinerary_items")
+          .update({ sort_order: item.sort_order })
+          .eq("id", item.id)
+      )
+    );
+
+    const failedResult = results.find((result) => result.error);
+
+    if (failedResult?.error) {
+      setItems(previousItems);
+      setError(
+        `Unable to save the new activity order: ${failedResult.error.message}`
+      );
+    }
+
+    setReordering(false);
+    setDraggingItemId(null);
+    setDropTarget(null);
+  }
+
+  function moveUntimedItem(
+    dayItems: ItineraryItem[],
+    itemId: string,
+    targetItemId: string,
+    position: "before" | "after"
+  ) {
+    const sourceItem = dayItems.find((item) => item.id === itemId);
+
+    if (!sourceItem || sourceItem.start_time) return;
+    if (itemId === targetItemId) return;
+
+    const remaining = dayItems.filter((item) => item.id !== itemId);
+    const targetIndex = remaining.findIndex(
+      (item) => item.id === targetItemId
+    );
+
+    if (targetIndex === -1) return;
+
+    const insertIndex =
+      position === "before" ? targetIndex : targetIndex + 1;
+
+    remaining.splice(insertIndex, 0, sourceItem);
+
+    const unchanged = remaining.every(
+      (item, index) => item.id === dayItems[index]?.id
+    );
+
+    if (unchanged) return;
+
+    void saveReorderedDay(sourceItem.day_id, remaining);
+  }
+
+  function handleDragStart(
+    event: React.DragEvent<HTMLButtonElement>,
+    item: ItineraryItem
+  ) {
+    if (!isAdmin || item.start_time || reordering) {
+      event.preventDefault();
+      return;
+    }
+
+    setDraggingItemId(item.id);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", item.id);
+  }
+
+  function handleDragOver(
+    event: React.DragEvent<HTMLDivElement>,
+    item: ItineraryItem
+  ) {
+    if (!isAdmin || !draggingItemId || draggingItemId === item.id) return;
+
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const position =
+      event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+
+    setDropTarget({ itemId: item.id, position });
+  }
+
+  function handleDrop(
+    event: React.DragEvent<HTMLDivElement>,
+    dayItems: ItineraryItem[],
+    targetItem: ItineraryItem
+  ) {
+    event.preventDefault();
+
+    const draggedId =
+      event.dataTransfer.getData("text/plain") || draggingItemId;
+
+    if (!draggedId || !dropTarget) {
+      setDraggingItemId(null);
+      setDropTarget(null);
+      return;
+    }
+
+    moveUntimedItem(
+      dayItems,
+      draggedId,
+      targetItem.id,
+      dropTarget.itemId === targetItem.id ? dropTarget.position : "before"
+    );
   }
 
   async function saveActivity() {
@@ -419,13 +580,19 @@ export default function ItineraryPage() {
 
       saveError = result.error;
     } else {
+      const existingDayItems = items.filter(
+        (item) => item.day_id === formDayId
+      );
+
+      const nextSortOrder =
+        Math.max(0, ...existingDayItems.map((item) => item.sort_order)) + 1;
+
       const result = await supabase
         .from("itinerary_items")
         .insert({
           ...activityData,
           status: "planned",
-          sort_order:
-            items.filter((item) => item.day_id === formDayId).length + 1,
+          sort_order: nextSortOrder,
         });
 
       saveError = result.error;
@@ -571,9 +738,7 @@ export default function ItineraryPage() {
         {loading ? (
           <p>Loading your itinerary...</p>
         ) : days.length === 0 ? (
-          <div style={cardStyle}>
-            No itinerary days have been added yet.
-          </div>
+          <div style={cardStyle}>No itinerary days have been added yet.</div>
         ) : (
           <>
             <div
@@ -751,15 +916,56 @@ export default function ItineraryPage() {
                               item.duration_minutes
                             );
 
+                            const isUntimed = !item.start_time;
+                            const isDragging = draggingItemId === item.id;
+                            const isDropBefore =
+                              dropTarget?.itemId === item.id &&
+                              dropTarget.position === "before";
+                            const isDropAfter =
+                              dropTarget?.itemId === item.id &&
+                              dropTarget.position === "after";
+
                             return (
                               <div
                                 key={item.id}
+                                onDragOver={(event) =>
+                                  handleDragOver(event, item)
+                                }
+                                onDrop={(event) =>
+                                  handleDrop(event, dayItems, item)
+                                }
+                                onDragLeave={() => {
+                                  if (dropTarget?.itemId === item.id) {
+                                    setDropTarget(null);
+                                  }
+                                }}
                                 style={{
                                   position: "relative",
                                   borderBottom: "1px solid #F0EFE8",
+                                  borderTop: isDropBefore
+                                    ? "3px solid #8CA477"
+                                    : "3px solid transparent",
                                   padding: "15px 0",
+                                  background: isDragging
+                                    ? "#F5F7F0"
+                                    : "transparent",
+                                  opacity: isDragging ? 0.45 : 1,
+                                  transition: "background 0.15s ease",
                                 }}
                               >
+                                {isDropAfter && (
+                                  <div
+                                    style={{
+                                      position: "absolute",
+                                      bottom: 0,
+                                      left: 0,
+                                      right: 0,
+                                      height: "3px",
+                                      background: "#8CA477",
+                                    }}
+                                  />
+                                )}
+
                                 <div
                                   style={{
                                     display: "flex",
@@ -768,170 +974,297 @@ export default function ItineraryPage() {
                                     flexWrap: "wrap",
                                   }}
                                 >
-                                  <div style={{ flex: 1, minWidth: "180px" }}>
-                                    <div
-                                      style={{
-                                        display: "flex",
-                                        alignItems: "center",
-                                        gap: "8px",
-                                        flexWrap: "wrap",
-                                        marginBottom: "7px",
-                                      }}
-                                    >
-                                      <span
-                                        style={{
-                                          background: item.is_flight
-                                            ? "#FFF0D9"
-                                            : "#F1F2E9",
-                                          color: item.is_flight
-                                            ? "#A36B28"
-                                            : "#71845E",
-                                          padding: "5px 9px",
-                                          borderRadius: "7px",
-                                          fontSize: "12px",
-                                          fontWeight: 700,
-                                        }}
-                                      >
-                                        {item.is_flight
-                                          ? `✈ ${formatTime(item.start_time)} → ${formatTime(item.arrival_time)}`
-                                          : item.start_time
-                                            ? endTime
-                                              ? `${formatTime(item.start_time)} – ${endTime.time}${endTime.nextDay ? " (+1 day)" : ""}`
-                                              : formatTime(item.start_time)
-                                            : "Time not set"}
-                                      </span>
-
-                                      <span
-                                        style={{
-                                          fontSize: "11px",
-                                          color: "#A0A08E",
-                                        }}
-                                      >
-                                        {item.is_flight
-                                          ? "✈ Flight"
-                                          : categoryLabel}
-                                      </span>
-                                    </div>
-
-                                    {item.is_flight && (
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      flex: 1,
+                                      minWidth: "180px",
+                                      gap: "9px",
+                                    }}
+                                  >
+                                    {isAdmin && isUntimed && (
                                       <div
                                         style={{
-                                          fontSize: "12px",
-                                          color: "#85877B",
-                                          marginBottom: "8px",
-                                          lineHeight: 1.7,
+                                          display: "flex",
+                                          flexDirection: "column",
+                                          alignItems: "center",
+                                          gap: "5px",
+                                          flexShrink: 0,
+                                          paddingTop: "1px",
                                         }}
                                       >
-                                        <div>
-                                          Departure: {formatDate(day.day_date)} ·{" "}
-                                          {formatTime(item.start_time)}
-                                        </div>
-                                        <div>
-                                          {getTimezoneLabel(item.start_timezone)}
-                                        </div>
-                                        <div style={{ marginTop: "5px" }}>
-                                          Arrival:{" "}
-                                          {item.arrival_date
-                                            ? formatDate(item.arrival_date)
-                                            : "Date not set"}{" "}
-                                          · {formatTime(item.arrival_time)}
-                                        </div>
-                                        <div>
-                                          {getTimezoneLabel(item.arrival_timezone)}
+                                        <button
+                                          type="button"
+                                          draggable={!reordering}
+                                          disabled={reordering}
+                                          onDragStart={(event) =>
+                                            handleDragStart(event, item)
+                                          }
+                                          onDragEnd={() => {
+                                            setDraggingItemId(null);
+                                            setDropTarget(null);
+                                          }}
+                                          title="Drag to change activity order"
+                                          aria-label={`Drag ${item.activity_name} to change its order`}
+                                          style={{
+                                            border: "1px solid #DDE2D2",
+                                            borderRadius: "7px",
+                                            background: "#F5F7F0",
+                                            color: "#71845E",
+                                            cursor: reordering
+                                              ? "wait"
+                                              : "grab",
+                                            padding: "6px 8px",
+                                            fontSize: "17px",
+                                            lineHeight: 1,
+                                            touchAction: "none",
+                                          }}
+                                        >
+                                          ⠿
+                                        </button>
+
+                                        <div
+                                          style={{
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            gap: "3px",
+                                          }}
+                                        >
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              reordering || index === 0
+                                            }
+                                            onClick={() => {
+                                              if (index > 0) {
+                                                moveUntimedItem(
+                                                  dayItems,
+                                                  item.id,
+                                                  dayItems[index - 1].id,
+                                                  "before"
+                                                );
+                                              }
+                                            }}
+                                            title="Move up"
+                                            style={{
+                                              ...buttonStyle,
+                                              padding: "3px 7px",
+                                              fontSize: "11px",
+                                              opacity:
+                                                reordering || index === 0
+                                                  ? 0.35
+                                                  : 1,
+                                            }}
+                                          >
+                                            ↑
+                                          </button>
+
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              reordering ||
+                                              index === dayItems.length - 1
+                                            }
+                                            onClick={() => {
+                                              if (
+                                                index < dayItems.length - 1
+                                              ) {
+                                                moveUntimedItem(
+                                                  dayItems,
+                                                  item.id,
+                                                  dayItems[index + 1].id,
+                                                  "after"
+                                                );
+                                              }
+                                            }}
+                                            title="Move down"
+                                            style={{
+                                              ...buttonStyle,
+                                              padding: "3px 7px",
+                                              fontSize: "11px",
+                                              opacity:
+                                                reordering ||
+                                                index === dayItems.length - 1
+                                                  ? 0.35
+                                                  : 1,
+                                            }}
+                                          >
+                                            ↓
+                                          </button>
                                         </div>
                                       </div>
                                     )}
 
-                                    {!item.is_flight && (
-                                      <p
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                      <div
                                         style={{
-                                          fontSize: "11px",
-                                          color: "#A0A08E",
-                                          margin: "0 0 7px",
+                                          display: "flex",
+                                          alignItems: "center",
+                                          gap: "8px",
+                                          flexWrap: "wrap",
+                                          marginBottom: "7px",
                                         }}
                                       >
-                                        🌐{" "}
-                                        {getTimezoneLabel(item.start_timezone)}
-                                      </p>
-                                    )}
+                                        <span
+                                          style={{
+                                            background: item.is_flight
+                                              ? "#FFF0D9"
+                                              : "#F1F2E9",
+                                            color: item.is_flight
+                                              ? "#A36B28"
+                                              : "#71845E",
+                                            padding: "5px 9px",
+                                            borderRadius: "7px",
+                                            fontSize: "12px",
+                                            fontWeight: 700,
+                                          }}
+                                        >
+                                          {item.is_flight
+                                            ? `✈ ${formatTime(item.start_time)} → ${formatTime(item.arrival_time)}`
+                                            : item.start_time
+                                              ? endTime
+                                                ? `${formatTime(item.start_time)} – ${endTime.time}${endTime.nextDay ? " (+1 day)" : ""}`
+                                                : formatTime(item.start_time)
+                                              : "Time not set"}
+                                        </span>
 
-                                    <p
-                                      style={{
-                                        margin: "0 0 6px",
-                                        fontSize: "16px",
-                                        fontWeight: 700,
-                                      }}
-                                    >
-                                      {index + 1}. {item.activity_name}
-                                    </p>
+                                        <span
+                                          style={{
+                                            fontSize: "11px",
+                                            color: "#A0A08E",
+                                          }}
+                                        >
+                                          {item.is_flight
+                                            ? "✈ Flight"
+                                            : categoryLabel}
+                                        </span>
+                                      </div>
 
-                                    <p
-                                      style={{
-                                        color: "#8B907E",
-                                        fontSize: "12px",
-                                        margin: "0 0 8px",
-                                      }}
-                                    >
-                                      {item.duration_minutes
-                                        ? `⏱ ${item.duration_minutes} min`
-                                        : ""}
-                                      {item.budget_amount !== null
-                                        ? ` · ${item.currency} ${Number(
-                                            item.budget_amount
-                                          ).toLocaleString()}`
-                                        : ""}
-                                    </p>
+                                      {item.is_flight && (
+                                        <div
+                                          style={{
+                                            fontSize: "12px",
+                                            color: "#85877B",
+                                            marginBottom: "8px",
+                                            lineHeight: 1.7,
+                                          }}
+                                        >
+                                          <div>
+                                            Departure:{" "}
+                                            {formatDate(day.day_date)} ·{" "}
+                                            {formatTime(item.start_time)}
+                                          </div>
+                                          <div>
+                                            {getTimezoneLabel(
+                                              item.start_timezone
+                                            )}
+                                          </div>
+                                          <div style={{ marginTop: "5px" }}>
+                                            Arrival:{" "}
+                                            {item.arrival_date
+                                              ? formatDate(item.arrival_date)
+                                              : "Date not set"}{" "}
+                                            · {formatTime(item.arrival_time)}
+                                          </div>
+                                          <div>
+                                            {getTimezoneLabel(
+                                              item.arrival_timezone
+                                            )}
+                                          </div>
+                                        </div>
+                                      )}
 
-                                    {item.location && (
+                                      {!item.is_flight && (
+                                        <p
+                                          style={{
+                                            fontSize: "11px",
+                                            color: "#A0A08E",
+                                            margin: "0 0 7px",
+                                          }}
+                                        >
+                                          🌐{" "}
+                                          {getTimezoneLabel(item.start_timezone)}
+                                        </p>
+                                      )}
+
                                       <p
                                         style={{
-                                          fontSize: "13px",
-                                          color: "#71845E",
-                                          margin: "4px 0",
+                                          margin: "0 0 6px",
+                                          fontSize: "16px",
+                                          fontWeight: 700,
                                         }}
                                       >
-                                        📍 {item.location}
+                                        {index + 1}. {item.activity_name}
                                       </p>
-                                    )}
 
-                                    {item.address && (
                                       <p
                                         style={{
+                                          color: "#8B907E",
                                           fontSize: "12px",
-                                          color: "#85877B",
-                                          margin: "4px 0",
+                                          margin: "0 0 8px",
                                         }}
                                       >
-                                        {item.address}
+                                        {item.duration_minutes
+                                          ? `⏱ ${item.duration_minutes} min`
+                                          : ""}
+                                        {item.budget_amount !== null
+                                          ? ` · ${item.currency} ${Number(
+                                              item.budget_amount
+                                            ).toLocaleString()}`
+                                          : ""}
                                       </p>
-                                    )}
 
-                                    {item.google_maps_url && (
-                                      <a
-                                        href={item.google_maps_url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        style={{
-                                          color: "#71845E",
-                                          fontSize: "12px",
-                                          fontWeight: 600,
-                                        }}
-                                      >
-                                        🗺️ Open in Google Maps ↗
-                                      </a>
-                                    )}
+                                      {item.location && (
+                                        <p
+                                          style={{
+                                            fontSize: "13px",
+                                            color: "#71845E",
+                                            margin: "4px 0",
+                                          }}
+                                        >
+                                          📍 {item.location}
+                                        </p>
+                                      )}
 
-                                    {item.notes && (
-                                      <p
-                                        style={{
-                                          fontSize: "12px",
-                                          color: "#85877B",
-                                          margin: "7px 0 0",
-                                        }}
-                                      >
-                                        📝 {item.notes}
-                                      </p>
-                                    )}
+                                      {item.address && (
+                                        <p
+                                          style={{
+                                            fontSize: "12px",
+                                            color: "#85877B",
+                                            margin: "4px 0",
+                                          }}
+                                        >
+                                          {item.address}
+                                        </p>
+                                      )}
+
+                                      {item.google_maps_url && (
+                                        <a
+                                          href={item.google_maps_url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          style={{
+                                            color: "#71845E",
+                                            fontSize: "12px",
+                                            fontWeight: 600,
+                                          }}
+                                        >
+                                          🗺️ Open in Google Maps ↗
+                                        </a>
+                                      )}
+
+                                      {item.notes && (
+                                        <p
+                                          style={{
+                                            fontSize: "12px",
+                                            color: "#85877B",
+                                            margin: "7px 0 0",
+                                          }}
+                                        >
+                                          📝 {item.notes}
+                                        </p>
+                                      )}
+                                    </div>
                                   </div>
 
                                   {isAdmin && (
@@ -968,17 +1301,31 @@ export default function ItineraryPage() {
                       </div>
 
                       {isAdmin && (
-                        <button
-                          onClick={() => openAddForm(day.id)}
-                          style={{
-                            ...buttonStyle,
-                            background: "#E9EDDF",
-                            border: "none",
-                            marginTop: "15px",
-                          }}
-                        >
-                          + Add Activity
-                        </button>
+                        <>
+                          {reordering && (
+                            <p
+                              style={{
+                                color: "#71845E",
+                                fontSize: "12px",
+                                marginTop: "10px",
+                              }}
+                            >
+                              Saving activity order...
+                            </p>
+                          )}
+
+                          <button
+                            onClick={() => openAddForm(day.id)}
+                            style={{
+                              ...buttonStyle,
+                              background: "#E9EDDF",
+                              border: "none",
+                              marginTop: "15px",
+                            }}
+                          >
+                            + Add Activity
+                          </button>
+                        </>
                       )}
                     </>
                   )}
