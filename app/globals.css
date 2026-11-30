@@ -1,5 +1,5 @@
 
-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap');
 
 :root {
   --cream: #FFFDF6;
@@ -15,7 +15,7 @@
   --white: #FFFFFF;
   --border: #EAE5D9;
 
-  --font-rounded: 'Nunito', 'Noto Sans SC', sans-serif;
+  --font-rounded: 'Poppins', 'Noto Sans SC', sans-serif;
 }
 
 * {
